@@ -1,9 +1,9 @@
-description: CodeOne buzzer GPIO
-compatible: "codeone,buzzer-gpio"
+description: CodeOne PWM buzzer
+compatible: "codeone,buzzer-pwm"
 
 include: base.yaml
 
 properties:
-  gpios:
+  pwms:
     type: phandle-array
     required: true
