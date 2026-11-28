@@ -1,0 +1,4 @@
+menuconfig ZMK_FEATURE_CODEONE_BUZZER
+    bool "CodeOne buzzer support"
+    default y
+    depends on GPIO
