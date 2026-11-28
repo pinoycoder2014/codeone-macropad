@@ -1,7 +1,9 @@
+
 name: zmk-feature-codeone-buzzer
 
 build:
   cmake: .
   kconfig: Kconfig
   settings:
+    board_root: .
     dts_root: .
