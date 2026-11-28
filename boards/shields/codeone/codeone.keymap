@@ -1,5 +1,6 @@
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
+#include <dt-bindings/zmk/bt.h>
 
 / {
     keymap {
@@ -7,10 +8,19 @@
 
         default_layer {
             bindings = <
-                &kp F13
-                &kp F14
-                &kp F15
-                &kp F16
+                &kp A
+                &kp B
+                &kp C
+                &lt 1 D
+            >;
+        };
+
+        bluetooth_layer {
+            bindings = <
+                &bt BT_SEL 0
+                &bt BT_CLR
+                &bt BT_SEL 1
+                &bt BT_CLR_ALL
             >;
         };
     };
