@@ -18,6 +18,7 @@
 #     artifact-name: corne_left_with_studio
 #
 ---
+---
 include:
-  - board: xiao_ble//zmk
+  - board: seeeduino_xiao_ble
     shield: codeone
