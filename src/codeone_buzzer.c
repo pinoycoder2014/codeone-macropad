@@ -1,9 +1,12 @@
+
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
-#include <zephyr/sys/util.h>
 #include <errno.h>
+
+#if DT_NODE_EXISTS(DT_NODELABEL(codeone_buzzer))
 
 #define BUZZER_NODE DT_NODELABEL(codeone_buzzer)
 
@@ -20,7 +23,7 @@ static int codeone_buzzer_startup(void)
     int ret = pwm_set_dt(
         &buzzer,
         PWM_HZ(2000),
-        PWM_HZ(4000)
+        PWM_HZ(2000) / 2
     );
 
     if (ret < 0) {
@@ -34,3 +37,5 @@ static int codeone_buzzer_startup(void)
 }
 
 SYS_INIT(codeone_buzzer_startup, APPLICATION, 90);
+
+#endif
