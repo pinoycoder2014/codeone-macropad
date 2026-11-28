@@ -1,0 +1,6 @@
+if SHIELD_CODEONE
+
+config ZMK_KEYBOARD_NAME
+    default "CodeOne Pad"
+
+endif
