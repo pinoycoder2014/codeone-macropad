@@ -1,0 +1,9 @@
+description: CodeOne buzzer GPIO
+compatible: "codeone,buzzer-gpio"
+
+include: base.yaml
+
+properties:
+  gpios:
+    type: phandle-array
+    required: true
