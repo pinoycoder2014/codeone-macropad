@@ -1,4 +1,3 @@
-
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
 
@@ -8,10 +7,10 @@
 
         default_layer {
             bindings = <
-                &kp A
-                &kp B
-                &kp C
-                &kp D
+                &kp F13
+                &kp F14
+                &kp F15
+                &kp F16
             >;
         };
     };
