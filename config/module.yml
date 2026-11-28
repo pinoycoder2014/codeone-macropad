@@ -1,5 +1,0 @@
-name: zmk-feature-codeone-buzzer
-
-build:
-  cmake: .
-  kconfig: Kconfig
