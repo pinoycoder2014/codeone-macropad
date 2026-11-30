@@ -9,7 +9,11 @@
 #include <zmk/behavior.h>
 #include <zmk/pm.h>
 
+#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
+
 #define BUZZER_NODE DT_NODELABEL(codeone_buzzer)
+
+#if DT_NODE_EXISTS(BUZZER_NODE)
 
 static const struct pwm_dt_spec buzzer = PWM_DT_SPEC_GET(BUZZER_NODE);
 
@@ -56,3 +60,6 @@ BEHAVIOR_DT_INST_DEFINE(
     CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
     &codeone_shutdown_api
 );
+
+#endif /* BUZZER_NODE */
+#endif /* DT_HAS_COMPAT_STATUS_OKAY */
