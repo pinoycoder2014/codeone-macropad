@@ -10,7 +10,7 @@
             #binding-cells = <2>;
             flavor = "tap-preferred";
             tapping-term-ms = <5000>;
-            bindings = <&soft_off>, <&kp>;
+            bindings = <&codeone_shutdown>, <&kp>;
         };
 
         codeone_shutdown: codeone_shutdown {
