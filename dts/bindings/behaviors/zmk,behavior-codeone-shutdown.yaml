@@ -1,5 +1,0 @@
-
-description: CodeOne shutdown with buzzer tones
-compatible: "zmk,behavior-codeone-shutdown"
-
-include: zero_param.yaml
