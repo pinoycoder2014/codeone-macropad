@@ -37,8 +37,7 @@
             #binding-cells = <1>;
             bindings =
                 <&codeone_led_trigger 0>,
-                <&macro_param_1to1>,
-                <&kp MACRO_PLACEHOLDER>;
+                <&macro_param_1to1 &kp MACRO_PLACEHOLDER>;
         };
 
         codeone_key2_tap: codeone_key2_tap {
@@ -46,8 +45,7 @@
             #binding-cells = <1>;
             bindings =
                 <&codeone_led_trigger 1>,
-                <&macro_param_1to1>,
-                <&kp MACRO_PLACEHOLDER>;
+                <&macro_param_1to1 &kp MACRO_PLACEHOLDER>;
         };
 
         codeone_key3_tap: codeone_key3_tap {
@@ -55,8 +53,7 @@
             #binding-cells = <1>;
             bindings =
                 <&codeone_led_trigger 2>,
-                <&macro_param_1to1>,
-                <&kp MACRO_PLACEHOLDER>;
+                <&macro_param_1to1 &kp MACRO_PLACEHOLDER>;
         };
 
         codeone_key4_tap: codeone_key4_tap {
@@ -64,8 +61,7 @@
             #binding-cells = <1>;
             bindings =
                 <&codeone_led_trigger 3>,
-                <&macro_param_1to1>,
-                <&kp MACRO_PLACEHOLDER>;
+                <&macro_param_1to1 &kp MACRO_PLACEHOLDER>;
         };
     };
 
