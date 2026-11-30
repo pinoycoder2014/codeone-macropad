@@ -13,6 +13,11 @@
             bindings = <&codeone_shutdown>, <&kp>;
         };
 
+        codeone_led_trigger: codeone_led_trigger {
+            compatible = "codeone,behavior-led-trigger";
+            #binding-cells = <1>;
+        };
+
         codeone_shutdown: codeone_shutdown {
             compatible = "codeone,behavior-shutdown";
             #binding-cells = <0>;
