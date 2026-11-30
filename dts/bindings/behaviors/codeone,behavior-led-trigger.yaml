@@ -1,0 +1,5 @@
+
+description: CodeOne individual LED trigger behavior
+compatible: "codeone,behavior-led-trigger"
+
+include: one_param.yaml
