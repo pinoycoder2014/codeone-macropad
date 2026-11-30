@@ -2,25 +2,6 @@
 #include <dt-bindings/led/led.h>
 #include <zephyr/dt-bindings/pinctrl/nrf-pinctrl.h>
 
-/ {
-    codeone_led_strip: ws2812@0 {
-        compatible = "worldsemi,ws2812-spi";
-        reg = <0>;
-        spi-max-frequency = <4000000>;
-
-        chain-length = <4>;
-
-        spi-one-frame = <0x70>;
-        spi-zero-frame = <0x40>;
-
-        color-mapping = <
-            LED_COLOR_ID_GREEN
-            LED_COLOR_ID_RED
-            LED_COLOR_ID_BLUE
-        >;
-    };
-};
-
 &pinctrl {
     codeone_spi3_default: codeone_spi3_default {
         group1 {
@@ -48,13 +29,22 @@
         compatible = "worldsemi,ws2812-spi";
         reg = <0>;
         spi-max-frequency = <4000000>;
+
         chain-length = <4>;
+
         spi-one-frame = <0x70>;
         spi-zero-frame = <0x40>;
+
         color-mapping = <
             LED_COLOR_ID_GREEN
             LED_COLOR_ID_RED
             LED_COLOR_ID_BLUE
         >;
+    };
+};
+
+/ {
+    chosen {
+        zmk,underglow = &led_strip;
     };
 };
