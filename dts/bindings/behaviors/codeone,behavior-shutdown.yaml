@@ -1,0 +1,4 @@
+description: CodeOne buzzer shutdown behavior
+compatible: "codeone,behavior-shutdown"
+
+include: zero_param.yaml
