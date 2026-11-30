@@ -12,6 +12,11 @@
             tapping-term-ms = <5000>;
             bindings = <&soft_off>, <&kp>;
         };
+
+        codeone_shutdown: codeone_shutdown {
+            compatible = "codeone,behavior-shutdown";
+            #binding-cells = <0>;
+        };
     };
 
     keymap {
