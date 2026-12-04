@@ -1,6 +1,9 @@
 
-#include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+
+#if DT_HAS_CHOSEN(zephyr_display)
+
+#include <zephyr/device.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/kernel.h>
 #include <stdint.h>
@@ -170,3 +173,5 @@ K_THREAD_DEFINE(
     0,
     0
 );
+
+#endif /* DT_HAS_CHOSEN(zephyr_display) */
