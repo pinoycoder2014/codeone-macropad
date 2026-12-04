@@ -56,6 +56,22 @@ static void ellipse(int cx, int cy, int rx, int ry)
     }
 }
 
+static void ellipse_outline(int cx, int cy, int rx, int ry)
+{
+    for (int y = -ry; y <= ry; y++) {
+        for (int x = -rx; x <= rx; x++) {
+            int outer = x * x * ry * ry + y * y * rx * rx;
+            int inner = (rx - 2) * (rx - 2) * ry * ry
+                      + (ry - 2) * (ry - 2) * rx * rx;
+
+            if (outer <= rx * rx * ry * ry &&
+                outer >= inner) {
+                pixel(cx + x, cy + y, true);
+            }
+        }
+    }
+}
+
 static void line(int x0, int y0, int x1, int y1)
 {
     int dx = x1 > x0 ? x1 - x0 : x0 - x1;
@@ -93,8 +109,8 @@ static void draw_face(int look_x, int look_y, bool blinking)
         line(27, 28, 53, 28);
         line(75, 28, 101, 28);
     } else {
-        ellipse(40, 27, 14, 17);
-        ellipse(88, 27, 14, 17);
+ellipse_outline(40, 27, 14, 17);
+ellipse_outline(88, 27, 14, 17);
 
         /* Dark pupils move with the gaze */
         ellipse(40 + look_x, 27 + look_y, 5, 7);
