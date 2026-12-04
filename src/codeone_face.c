@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
-
+#include "codeone_logo.h"
 #define OLED_WIDTH  128
 #define OLED_HEIGHT 64
 #define OLED_BUFFER_SIZE (OLED_WIDTH * OLED_HEIGHT / 8)
@@ -104,6 +104,35 @@ static void line(int x0, int y0, int x1, int y1)
     }
 }
 
+
+static void draw_logo(void)
+{
+    memset(oled_buffer, 0, sizeof(oled_buffer));
+
+    size_t out = 0;
+
+    for (size_t i = 0;
+         i + 1 < CODEONE_LOGO_RLE_SIZE &&
+         out < sizeof(oled_buffer);
+         i += 2) {
+
+        uint8_t count = codeone_logo_rle[i];
+        uint8_t value = codeone_logo_rle[i + 1];
+
+        while (count-- && out < sizeof(oled_buffer)) {
+            oled_buffer[out++] = value;
+        }
+    }
+
+    struct display_buffer_descriptor desc = {
+        .width = OLED_WIDTH,
+        .height = OLED_HEIGHT,
+        .pitch = OLED_WIDTH,
+        .buf_size = sizeof(oled_buffer),
+    };
+
+    display_write(oled, 0, 0, &desc, oled_buffer);
+}
 static void draw_face(int look_x, int look_y, bool blinking)
 {
     memset(oled_buffer, 0, sizeof(oled_buffer));
@@ -148,7 +177,9 @@ static void face_thread(void *a, void *b, void *c)
     }
 
     display_blanking_off(oled);
-
+    draw_logo();
+k_msleep(5000);
+    
     while (true) {
         int look_x = (int)(face_random() % 3) * 5 - 5;
         int look_y = (int)(face_random() % 3) * 3 - 3;
