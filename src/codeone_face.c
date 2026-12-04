@@ -1,0 +1,156 @@
+
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/display.h>
+#include <zephyr/kernel.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+
+#define OLED_WIDTH  128
+#define OLED_HEIGHT 64
+#define OLED_BUFFER_SIZE (OLED_WIDTH * OLED_HEIGHT / 8)
+
+static uint8_t oled_buffer[OLED_BUFFER_SIZE];
+
+static const struct device *const oled =
+    DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
+
+static uint32_t random_state = 0xA53192E7;
+
+static uint32_t face_random(void)
+{
+    random_state ^= random_state << 13;
+    random_state ^= random_state >> 17;
+    random_state ^= random_state << 5;
+    return random_state;
+}
+
+static void pixel(int x, int y, bool on)
+{
+    if (x < 0 || x >= OLED_WIDTH ||
+        y < 0 || y >= OLED_HEIGHT) {
+        return;
+    }
+
+    uint16_t index = x + (y / 8) * OLED_WIDTH;
+    uint8_t mask = 1U << (y % 8);
+
+    if (on) {
+        oled_buffer[index] |= mask;
+    } else {
+        oled_buffer[index] &= ~mask;
+    }
+}
+
+static void ellipse(int cx, int cy, int rx, int ry)
+{
+    for (int y = -ry; y <= ry; y++) {
+        for (int x = -rx; x <= rx; x++) {
+            if ((x * x * ry * ry) +
+                (y * y * rx * rx) <=
+                (rx * rx * ry * ry)) {
+                pixel(cx + x, cy + y, true);
+            }
+        }
+    }
+}
+
+static void line(int x0, int y0, int x1, int y1)
+{
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1;
+    int dy = y1 > y0 ? y1 - y0 : y0 - y1;
+    int sx = x0 < x1 ? 1 : -1;
+    int sy = y0 < y1 ? 1 : -1;
+    int err = dx - dy;
+
+    while (true) {
+        pixel(x0, y0, true);
+
+        if (x0 == x1 && y0 == y1) {
+            break;
+        }
+
+        int e2 = 2 * err;
+
+        if (e2 > -dy) {
+            err -= dy;
+            x0 += sx;
+        }
+
+        if (e2 < dx) {
+            err += dx;
+            y0 += sy;
+        }
+    }
+}
+
+static void draw_face(int look_x, int look_y, bool blinking)
+{
+    memset(oled_buffer, 0, sizeof(oled_buffer));
+
+    if (blinking) {
+        line(27, 28, 53, 28);
+        line(75, 28, 101, 28);
+    } else {
+        ellipse(40, 27, 14, 17);
+        ellipse(88, 27, 14, 17);
+
+        /* Dark pupils move with the gaze */
+        ellipse(40 + look_x, 27 + look_y, 5, 7);
+        ellipse(88 + look_x, 27 + look_y, 5, 7);
+    }
+
+    /* Smiling mouth */
+    for (int x = 51; x <= 77; x++) {
+        int dx = x - 64;
+        int y = 42 + (8 * (196 - dx * dx)) / 196;
+        pixel(x, y, true);
+    }
+
+    struct display_buffer_descriptor desc = {
+        .width = OLED_WIDTH,
+        .height = OLED_HEIGHT,
+        .pitch = OLED_WIDTH,
+        .buf_size = sizeof(oled_buffer),
+    };
+
+    display_write(oled, 0, 0, &desc, oled_buffer);
+}
+
+static void face_thread(void *a, void *b, void *c)
+{
+    ARG_UNUSED(a);
+    ARG_UNUSED(b);
+    ARG_UNUSED(c);
+
+    while (!device_is_ready(oled)) {
+        k_msleep(100);
+    }
+
+    display_blanking_off(oled);
+
+    while (true) {
+        int look_x = (int)(face_random() % 3) * 5 - 5;
+        int look_y = (int)(face_random() % 3) * 3 - 3;
+
+        draw_face(look_x, look_y, false);
+
+        k_msleep(1500 + (face_random() % 2500));
+
+        draw_face(look_x, look_y, true);
+        k_msleep(140);
+
+        draw_face(look_x, look_y, false);
+    }
+}
+
+K_THREAD_DEFINE(
+    codeone_face_thread,
+    2048,
+    face_thread,
+    NULL, NULL, NULL,
+    7,
+    0,
+    0
+);
