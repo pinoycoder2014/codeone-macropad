@@ -5,24 +5,24 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/led_strip.h>
 #include <zephyr/kernel.h>
+#include <zephyr/init.h>
 #include <zephyr/sys/util.h>
 
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
+
+#include "codeone_leds.h"
 
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 
 #define LED_COUNT 4
-#define RAINBOW_DURATION_MS 2000
-#define FADE_DURATION_MS 1000
-#define ANIMATION_DURATION_MS \
-    (RAINBOW_DURATION_MS + FADE_DURATION_MS)
 #define FRAME_INTERVAL_MS 20
+#define BLUE_CYCLE_MS 4000
+#define RED_FADE_MS 800
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
-
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
 
 #define LED_STRIP_NODE DT_NODELABEL(led_strip)
@@ -30,28 +30,28 @@
 static const struct device *const led_strip =
     DEVICE_DT_GET(LED_STRIP_NODE);
 
-struct led_animation {
-    bool active;
-    int64_t start_time;
+struct led_state {
+    bool pressed;
+    bool fading;
+    int64_t released_at;
 };
 
-static struct led_animation animations[LED_COUNT];
-
-static struct k_spinlock animation_lock;
+static struct led_state led_states[LED_COUNT];
+static struct k_spinlock led_lock;
 
 static struct led_rgb pixels[LED_COUNT];
+static bool leds_enabled = true;
 
 static void animation_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 
-/* Rainbow color stops: red, orange, yellow, green, blue */
-static const struct led_rgb rainbow[] = {
-    { .r = 255, .g = 0,   .b = 0   },
-    { .r = 255, .g = 96,  .b = 0   },
-    { .r = 255, .g = 255, .b = 0   },
-    { .r = 0,   .g = 255, .b = 0   },
-    { .r = 0,   .g = 0,   .b = 255 },
+/* Blue animation color stops */
+static const struct led_rgb blue_colors[] = {
+    { .r = 0,  .g = 0,   .b = 90  },  /* Dark blue */
+    { .r = 0,  .g = 0,   .b = 255 },  /* Blue */
+    { .r = 80, .g = 190, .b = 255 },  /* Light blue */
+    { .r = 0,  .g = 220, .b = 190 },  /* Turquoise */
 };
 
 static uint8_t interpolate(
@@ -65,96 +65,120 @@ static uint8_t interpolate(
         (int32_t)range;
 }
 
-static struct led_rgb get_animation_color(int64_t elapsed)
+static struct led_rgb mix_colors(
+    struct led_rgb a,
+    struct led_rgb b,
+    uint32_t position,
+    uint32_t range)
 {
-    struct led_rgb color = { 0 };
+    struct led_rgb result;
 
-    if (elapsed < RAINBOW_DURATION_MS) {
-        uint32_t segment = elapsed / 500;
-        uint32_t position = elapsed % 500;
+    result.r = interpolate(a.r, b.r, position, range);
+    result.g = interpolate(a.g, b.g, position, range);
+    result.b = interpolate(a.b, b.b, position, range);
 
-        color.r = interpolate(
-            rainbow[segment].r,
-            rainbow[segment + 1].r,
-            position, 500);
+    return result;
+}
 
-        color.g = interpolate(
-            rainbow[segment].g,
-            rainbow[segment + 1].g,
-            position, 500);
+/* Continuously cycle through four shades of blue */
+static struct led_rgb get_blue_color(uint32_t now, int index)
+{
+    uint32_t phase =
+        (now + (index * 1000)) % BLUE_CYCLE_MS;
 
-        color.b = interpolate(
-            rainbow[segment].b,
-            rainbow[segment + 1].b,
-            position, 500);
-    } else {
-        int64_t remaining =
-            ANIMATION_DURATION_MS - elapsed;
+    uint32_t segment = phase / 1000;
+    uint32_t position = phase % 1000;
 
-        /* Smoothly fade blue to black */
-        uint32_t brightness =
-            (remaining * remaining * 255) /
-            (FADE_DURATION_MS * FADE_DURATION_MS);
+    uint32_t next = (segment + 1) % 4;
 
-        color.r = 0;
-        color.g = 0;
-        color.b = brightness;
-    }
-
-    return color;
+    return mix_colors(
+        blue_colors[segment],
+        blue_colors[next],
+        position,
+        1000
+    );
 }
 
 static void animation_worker(struct k_work *work)
 {
-    struct led_animation current[LED_COUNT];
     int64_t now = k_uptime_get();
-    bool any_active = false;
+    uint32_t uptime = (uint32_t)now;
 
-    k_spinlock_key_t key = k_spin_lock(&animation_lock);
+    struct led_state current[LED_COUNT];
+    bool enabled;
+
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    enabled = leds_enabled;
 
     for (int i = 0; i < LED_COUNT; i++) {
-        if (animations[i].active &&
-            now - animations[i].start_time >=
-                ANIMATION_DURATION_MS) {
-            animations[i].active = false;
+        if (led_states[i].fading &&
+            now - led_states[i].released_at >= RED_FADE_MS) {
+            led_states[i].fading = false;
         }
 
-        current[i] = animations[i];
+        current[i] = led_states[i];
     }
 
-    k_spin_unlock(&animation_lock, key);
+    k_spin_unlock(&led_lock, key);
 
-    for (int i = 0; i < LED_COUNT; i++) {
-        if (!current[i].active) {
+    if (!enabled) {
+        for (int i = 0; i < LED_COUNT; i++) {
             pixels[i].r = 0;
             pixels[i].g = 0;
             pixels[i].b = 0;
-            continue;
         }
 
-        any_active = true;
+        if (device_is_ready(led_strip)) {
+            led_strip_update_rgb(led_strip, pixels, LED_COUNT);
+        }
 
-        int64_t elapsed = now - current[i].start_time;
+        return;
+    }
 
-        pixels[i] = get_animation_color(elapsed);
+    for (int i = 0; i < LED_COUNT; i++) {
+
+        struct led_rgb blue =
+            get_blue_color(uptime, i);
+
+        if (current[i].pressed) {
+            /* Key held: solid red */
+            pixels[i].r = 255;
+            pixels[i].g = 0;
+            pixels[i].b = 0;
+        }
+        else if (current[i].fading) {
+            /* Released: gradually return to blue */
+            int64_t elapsed =
+                now - current[i].released_at;
+
+            if (elapsed < 0) {
+                elapsed = 0;
+            }
+
+            pixels[i] = mix_colors(
+                (struct led_rgb){ .r = 255, .g = 0, .b = 0 },
+                blue,
+                (uint32_t)elapsed,
+                RED_FADE_MS
+            );
+        }
+        else {
+            pixels[i] = blue;
+        }
     }
 
     if (device_is_ready(led_strip)) {
-        led_strip_update_rgb(
-            led_strip,
-            pixels,
-            LED_COUNT
-        );
+        led_strip_update_rgb(led_strip, pixels, LED_COUNT);
     }
 
-    if (any_active) {
-        k_work_reschedule(
-            &animation_work,
-            K_MSEC(FRAME_INTERVAL_MS)
-        );
-    }
+    k_work_reschedule(
+        &animation_work,
+        K_MSEC(FRAME_INTERVAL_MS)
+    );
 }
 
+/* Called when a key is pressed */
 static int codeone_led_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -165,30 +189,52 @@ static int codeone_led_pressed(
         return -EINVAL;
     }
 
-    if (!device_is_ready(led_strip)) {
-        return -ENODEV;
-    }
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
 
-    k_spinlock_key_t key = k_spin_lock(&animation_lock);
+    led_states[index].pressed = true;
+    led_states[index].fading = false;
 
-    animations[index].active = true;
-    animations[index].start_time = k_uptime_get();
+    k_spin_unlock(&led_lock, key);
 
-    k_spin_unlock(&animation_lock, key);
-
-    k_work_reschedule(
-        &animation_work,
-        K_NO_WAIT
-    );
+    k_work_reschedule(&animation_work, K_NO_WAIT);
 
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
+/* Called when a key is released */
 static int codeone_led_released(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
 {
+    uint32_t index = binding->param1;
+
+    if (index >= LED_COUNT) {
+        return -EINVAL;
+    }
+
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    led_states[index].pressed = false;
+    led_states[index].fading = true;
+    led_states[index].released_at = k_uptime_get();
+
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
+
     return ZMK_BEHAVIOR_OPAQUE;
+}
+
+/* Toggle all four LEDs ON/OFF */
+void codeone_leds_toggle(void)
+{
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    leds_enabled = !leds_enabled;
+
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
 }
 
 static const struct behavior_driver_api codeone_led_api = {
@@ -206,6 +252,20 @@ BEHAVIOR_DT_INST_DEFINE(
     CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
     &codeone_led_api
 );
+
+/* Start blue animation automatically at boot */
+static int codeone_leds_init(void)
+{
+    if (!device_is_ready(led_strip)) {
+        return -ENODEV;
+    }
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
+
+    return 0;
+}
+
+SYS_INIT(codeone_leds_init, APPLICATION, 90);
 
 #endif
 #endif
