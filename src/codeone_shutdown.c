@@ -5,9 +5,11 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/kernel.h>
+
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
-#include <zmk/pm.h>
+
+#include "codeone_leds.h"
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
@@ -15,27 +17,42 @@
 
 #if DT_NODE_EXISTS(BUZZER_NODE)
 
-static const struct pwm_dt_spec buzzer = PWM_DT_SPEC_GET(BUZZER_NODE);
+static const struct pwm_dt_spec buzzer =
+    PWM_DT_SPEC_GET(BUZZER_NODE);
 
 static int codeone_shutdown_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
 {
     if (pwm_is_ready_dt(&buzzer)) {
+
         /* First tone: 2000 Hz */
-        pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000) / 2);
+        pwm_set_dt(
+            &buzzer,
+            PWM_HZ(2000),
+            PWM_HZ(2000) / 2
+        );
+
         k_msleep(150);
         pwm_set_dt(&buzzer, PWM_HZ(2000), 0);
 
         k_msleep(100);
 
         /* Second tone: 2600 Hz */
-        pwm_set_dt(&buzzer, PWM_HZ(2600), PWM_HZ(2600) / 2);
+        pwm_set_dt(
+            &buzzer,
+            PWM_HZ(2600),
+            PWM_HZ(2600) / 2
+        );
+
         k_msleep(150);
         pwm_set_dt(&buzzer, PWM_HZ(2600), 0);
     }
 
-    return zmk_pm_soft_off();
+    /* Toggle external LEDs instead of entering soft-off */
+    codeone_leds_toggle();
+
+    return ZMK_BEHAVIOR_OPAQUE;
 }
 
 static int codeone_shutdown_released(
@@ -61,5 +78,5 @@ BEHAVIOR_DT_INST_DEFINE(
     &codeone_shutdown_api
 );
 
-#endif /* BUZZER_NODE */
-#endif /* DT_HAS_COMPAT_STATUS_OKAY */
+#endif
+#endif
