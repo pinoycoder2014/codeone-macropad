@@ -18,13 +18,14 @@ static void buzzer_test_thread(void *a, void *b, void *c)
     }
 
 while (1) {
-    for (int freq = 1000; freq <= 5000; freq += 250) {
-        pwm_set_dt(&buzzer, PWM_HZ(freq), PWM_HZ(freq) / 2);
-        k_sleep(K_MSEC(700));
+    pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000) * 80 / 100);
+    k_sleep(K_SECONDS(2));
 
-        pwm_set_dt(&buzzer, PWM_HZ(freq), 0);
-        k_sleep(K_MSEC(200));
-    }
+    pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000) * 50 / 100);
+    k_sleep(K_SECONDS(2));
+
+    pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000) * 20 / 100);
+    k_sleep(K_SECONDS(2));
 }
 }
 
