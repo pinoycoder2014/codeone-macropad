@@ -11,16 +11,30 @@
 static const struct pwm_dt_spec buzzer =
     PWM_DT_SPEC_GET(BUZZER_NODE);
 
+static void play_tone(uint32_t frequency, uint32_t duration_ms)
+{
+    uint32_t period = PWM_HZ(frequency);
+
+    pwm_set_dt(&buzzer, period, period / 2);
+    k_sleep(K_MSEC(duration_ms));
+
+    pwm_set_dt(&buzzer, period, 0);
+    k_sleep(K_MSEC(80));
+}
+
 static void buzzer_test_thread(void *a, void *b, void *c)
 {
     if (!pwm_is_ready_dt(&buzzer)) {
         return;
     }
 
-while (1) {
-    pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000) / 2);
-    k_sleep(K_SECONDS(10));
-}
+    while (1) {
+        play_tone(2000, 250);
+        play_tone(2700, 250);
+        play_tone(3200, 400);
+
+        k_sleep(K_SECONDS(2));
+    }
 }
 
 K_THREAD_DEFINE(
