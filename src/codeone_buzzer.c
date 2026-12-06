@@ -19,21 +19,21 @@ static int codeone_buzzer_startup(void)
         return -ENODEV;
     }
 
-    /* 2 kHz tone, 50% duty cycle */
+    /* 2.7 kHz tone, 50% duty cycle */
     int ret = pwm_set_dt(
         &buzzer,
-        PWM_HZ(2000),
-        PWM_HZ(2000) / 2
+        PWM_HZ(2700),
+        PWM_HZ(2700) / 2
     );
 
     if (ret < 0) {
         return ret;
     }
 
-    k_sleep(K_MSEC(150));
+    k_sleep(K_MSEC(800));
 
     /* Stop buzzer */
-    return pwm_set_dt(&buzzer, PWM_HZ(2000), 0);
+    return pwm_set_dt(&buzzer, PWM_HZ(2700), 0);
 }
 
 SYS_INIT(codeone_buzzer_startup, APPLICATION, 90);
