@@ -1,41 +1,34 @@
 
+#include <zephyr/kernel.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
-#include <zephyr/drivers/pwm.h>
-#include <zephyr/kernel.h>
-#include <zephyr/init.h>
-#include <errno.h>
 
-#if DT_NODE_EXISTS(DT_NODELABEL(codeone_buzzer))
+#define BUZZER_PIN 11
 
-#define BUZZER_NODE DT_NODELABEL(codeone_buzzer)
-
-static const struct pwm_dt_spec buzzer =
-    PWM_DT_SPEC_GET(BUZZER_NODE);
-
-static int codeone_buzzer_startup(void)
+static int buzzer_test(void)
 {
-    if (!pwm_is_ready_dt(&buzzer)) {
-        return -ENODEV;
+    const struct device *gpio = DEVICE_DT_GET(DT_NODELABEL(gpio1));
+
+    if (!device_is_ready(gpio)) {
+        return -1;
     }
 
-    /* 2.7 kHz tone, 50% duty cycle */
-    int ret = pwm_set_dt(
-        &buzzer,
-        PWM_HZ(2700),
-        PWM_HZ(2700) / 2
-    );
+    gpio_pin_configure(gpio, BUZZER_PIN, GPIO_OUTPUT_INACTIVE);
 
-    if (ret < 0) {
-        return ret;
+    while (1) {
+        for (int i = 0; i < 2700; i++) {
+            gpio_pin_set(gpio, BUZZER_PIN, 1);
+            k_busy_wait(185);
+
+            gpio_pin_set(gpio, BUZZER_PIN, 0);
+            k_busy_wait(185);
+        }
+
+        k_sleep(K_SECONDS(2));
     }
 
-    k_sleep(K_MSEC(800));
-
-    /* Stop buzzer */
-    return pwm_set_dt(&buzzer, PWM_HZ(2700), 0);
+    return 0;
 }
 
-SYS_INIT(codeone_buzzer_startup, APPLICATION, 90);
-
-#endif
+SYS_INIT(buzzer_test, APPLICATION, 90);
