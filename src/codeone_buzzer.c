@@ -18,7 +18,7 @@ static void buzzer_test_thread(void *a, void *b, void *c)
     }
 
 while (1) {
-    pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000));
+    pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000) / 2);
     k_sleep(K_SECONDS(10));
 }
 }
