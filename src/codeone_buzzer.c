@@ -17,17 +17,15 @@ static void buzzer_test_thread(void *a, void *b, void *c)
         return;
     }
 
-    while (1) {
-        /* 2 kHz, 50% duty cycle */
-        pwm_set_dt(&buzzer, PWM_HZ(2000), PWM_HZ(2000) / 2);
+while (1) {
+    for (int freq = 1000; freq <= 5000; freq += 250) {
+        pwm_set_dt(&buzzer, PWM_HZ(freq), PWM_HZ(freq) / 2);
+        k_sleep(K_MSEC(700));
 
-        k_sleep(K_SECONDS(2));
-
-        /* Turn buzzer off */
-        pwm_set_dt(&buzzer, PWM_HZ(2000), 0);
-
-        k_sleep(K_SECONDS(1));
+        pwm_set_dt(&buzzer, PWM_HZ(freq), 0);
+        k_sleep(K_MSEC(200));
     }
+}
 }
 
 K_THREAD_DEFINE(
