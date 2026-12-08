@@ -1,33 +1,12 @@
+
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
-#include <dt-bindings/zmk/bt.h>
 
 / {
     behaviors {
-        key1_shutdown: key1_shutdown {
-            compatible = "zmk,behavior-hold-tap";
-            #binding-cells = <2>;
-            flavor = "tap-preferred";
-            tapping-term-ms = <5000>;
-            bindings = <&codeone_shutdown>, <&codeone_key1_tap>;
-        };
-
-        key4_layer_tap: key4_layer_tap {
-            compatible = "zmk,behavior-hold-tap";
-            #binding-cells = <2>;
-            flavor = "tap-preferred";
-            tapping-term-ms = <200>;
-            bindings = <&mo>, <&codeone_key4_tap>;
-        };
-
         codeone_led_trigger: codeone_led_trigger {
             compatible = "codeone,behavior-led-trigger";
             #binding-cells = <1>;
-        };
-
-        codeone_shutdown: codeone_shutdown {
-            compatible = "codeone,behavior-shutdown";
-            #binding-cells = <0>;
         };
     };
 
@@ -70,19 +49,10 @@
 
         default_layer {
             bindings = <
-                &key1_shutdown 0 A
+                &codeone_key1_tap A
                 &codeone_key2_tap B
                 &codeone_key3_tap C
-                &key4_layer_tap 1 D
-            >;
-        };
-
-        bluetooth_layer {
-            bindings = <
-                &bt BT_SEL 0
-                &bt BT_CLR
-                &bt BT_SEL 1
-                &bt BT_CLR_ALL
+                &codeone_key4_tap D
             >;
         };
     };
