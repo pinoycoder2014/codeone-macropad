@@ -226,14 +226,14 @@ static int codeone_led_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
 {
-    return ZMK_BEHAVIOR_OPAQUE;
+   return ZMK_BEHAVIOR_TRANSPARENT;
 }
 
 static int codeone_led_released(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
 {
-    return ZMK_BEHAVIOR_OPAQUE;
+    return ZMK_BEHAVIOR_TRANSPARENT;
 }
 
 void codeone_leds_toggle(void)
