@@ -142,9 +142,9 @@ static void animation_worker(struct k_work *work)
 
         if (current[i].pressed) {
             /* Key held: solid red */
-            pixels[i].r = 255;
+            pixels[i].r = 0;
             pixels[i].g = 0;
-            pixels[i].b = 0;
+            pixels[i].b = 255;
         }
         else if (current[i].fading) {
             /* Released: gradually return to blue */
