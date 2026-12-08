@@ -46,11 +46,11 @@ static void animation_worker(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 
 /* Blue animation color stops */
-static const struct led_rgb blue_colors[] = {
-    { .r = 0,  .g = 0, .b = 70  },
-    { .r = 0,  .g = 0, .b = 150 },
-    { .r = 0,  .g = 0, .b = 255 },
-    { .r = 20, .g = 60, .b = 255 },
+/* Fixed turquoise-blue color */
+static const struct led_rgb BLUE_COLOR = {
+    .r = 0,
+    .g = 100,
+    .b = 255
 };
 
 static uint8_t interpolate(
@@ -141,30 +141,29 @@ static void animation_worker(struct k_work *work)
             get_blue_color(uptime, i);
 
         if (current[i].pressed) {
-            /* Key held: solid red */
-            pixels[i].r = 0;
-            pixels[i].g = 0;
-            pixels[i].b = 255;
-        }
-        else if (current[i].fading) {
-            /* Released: gradually return to blue */
-            int64_t elapsed =
-                now - current[i].released_at;
+    /* Key pressed: bright white */
+    pixels[i].r = 255;
+    pixels[i].g = 255;
+    pixels[i].b = 255;
+}
+else if (current[i].fading) {
+    /* Slowly fade from white back to turquoise-blue */
+    int64_t elapsed = now - current[i].released_at;
 
-            if (elapsed < 0) {
-                elapsed = 0;
-            }
+    if (elapsed < 0) {
+        elapsed = 0;
+    }
 
-            pixels[i] = mix_colors(
-                (struct led_rgb){ .r = 0, .g = 0, .b = 255 },
-                blue,
-                (uint32_t)elapsed,
-                RED_FADE_MS
-            );
-        }
-        else {
-            pixels[i] = blue;
-        }
+    pixels[i] = mix_colors(
+        (struct led_rgb){ .r = 255, .g = 255, .b = 255 },
+        BLUE_COLOR,
+        MIN((uint32_t)elapsed, RED_FADE_MS),
+        RED_FADE_MS
+    );
+}
+else {
+    pixels[i] = BLUE_COLOR;
+}
     }
 
     if (device_is_ready(led_strip)) {
