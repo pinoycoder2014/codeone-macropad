@@ -7,10 +7,11 @@
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
 #include <zephyr/sys/util.h>
-#include <zmk/event_manager.h>
-#include <zmk/events/position_state_changed.h>
+
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
+#include <zmk/event_manager.h>
+#include <zmk/events/position_state_changed.h>
 
 #include "codeone_leds.h"
 
@@ -47,7 +48,7 @@ static void animation_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 
-/* Blue animation color stops */
+/* Blue-only animation: no green or turquoise */
 static const struct led_rgb blue_colors[] = {
     { .r = 0, .g = 0, .b = 70  },
     { .r = 0, .g = 0, .b = 130 },
@@ -81,7 +82,6 @@ static struct led_rgb mix_colors(
     return result;
 }
 
-/* Continuously cycle through four shades of blue */
 static struct led_rgb get_blue_color(uint32_t now, int index)
 {
     uint32_t phase =
@@ -143,13 +143,11 @@ static void animation_worker(struct k_work *work)
             get_blue_color(uptime, i);
 
         if (current[i].pressed) {
-            /* Key held: solid red */
             pixels[i].r = 255;
             pixels[i].g = 0;
             pixels[i].b = 0;
         }
         else if (current[i].fading) {
-            /* Released: gradually return to blue */
             int64_t elapsed =
                 now - current[i].released_at;
 
@@ -157,12 +155,18 @@ static void animation_worker(struct k_work *work)
                 elapsed = 0;
             }
 
-            pixels[i] = mix_colors(
-                (struct led_rgb){ .r = 255, .g = 0, .b = 0 },
-                blue,
-                (uint32_t)elapsed,
-                RED_FADE_MS
-            );
+            if (elapsed >= RED_FADE_MS) {
+                pixels[i] = blue;
+            } else {
+                pixels[i] = mix_colors(
+                    (struct led_rgb){
+                        .r = 255, .g = 0, .b = 0
+                    },
+                    blue,
+                    (uint32_t)elapsed,
+                    RED_FADE_MS
+                );
+            }
         }
         else {
             pixels[i] = blue;
@@ -179,54 +183,59 @@ static void animation_worker(struct k_work *work)
     );
 }
 
-/* Called when a key is pressed */
+/*
+ * Immediate physical key detection.
+ * This bypasses hold-tap delays for LED response.
+ */
+static int codeone_position_changed(const zmk_event_t *eh)
+{
+    const struct zmk_position_state_changed *ev =
+        as_zmk_position_state_changed(eh);
+
+    if (ev->position >= LED_COUNT) {
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    if (ev->state) {
+        led_states[ev->position].pressed = true;
+        led_states[ev->position].fading = false;
+    } else {
+        led_states[ev->position].pressed = false;
+        led_states[ev->position].fading = true;
+        led_states[ev->position].released_at = k_uptime_get();
+    }
+
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
+
+    return ZMK_EV_EVENT_HANDLED;
+}
+
+ZMK_LISTENER(codeone_leds, codeone_position_changed);
+ZMK_SUBSCRIPTION(codeone_leds, zmk_position_state_changed);
+
+/*
+ * Keep the existing custom behavior registered for
+ * compatibility with the current keymap.
+ * Physical key events now control the LEDs directly.
+ */
 static int codeone_led_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
 {
-    uint32_t index = binding->param1;
-
-    if (index >= LED_COUNT) {
-        return -EINVAL;
-    }
-
-    k_spinlock_key_t key = k_spin_lock(&led_lock);
-
-    led_states[index].pressed = true;
-    led_states[index].fading = false;
-
-    k_spin_unlock(&led_lock, key);
-
-    k_work_reschedule(&animation_work, K_NO_WAIT);
-
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Called when a key is released */
 static int codeone_led_released(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
 {
-    uint32_t index = binding->param1;
-
-    if (index >= LED_COUNT) {
-        return -EINVAL;
-    }
-
-    k_spinlock_key_t key = k_spin_lock(&led_lock);
-
-    led_states[index].pressed = false;
-    led_states[index].fading = true;
-    led_states[index].released_at = k_uptime_get();
-
-    k_spin_unlock(&led_lock, key);
-
-    k_work_reschedule(&animation_work, K_NO_WAIT);
-
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Toggle all four LEDs ON/OFF */
 void codeone_leds_toggle(void)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -254,7 +263,6 @@ BEHAVIOR_DT_INST_DEFINE(
     &codeone_led_api
 );
 
-/* Start blue animation automatically at boot */
 static int codeone_leds_init(void)
 {
     if (!device_is_ready(led_strip)) {
