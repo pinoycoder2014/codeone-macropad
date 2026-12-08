@@ -1,4 +1,3 @@
-
 #include <zephyr/devicetree.h>
 
 #if DT_HAS_CHOSEN(zephyr_display)
