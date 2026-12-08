@@ -47,10 +47,10 @@ K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 
 /* Blue animation color stops */
 static const struct led_rgb blue_colors[] = {
-    { .r = 0,  .g = 0,   .b = 90  },  /* Dark blue */
-    { .r = 0,  .g = 0,   .b = 255 },  /* Blue */
-    { .r = 80, .g = 190, .b = 255 },  /* Light blue */
-    { .r = 0,  .g = 220, .b = 190 },  /* Turquoise */
+    { .r = 0,  .g = 0, .b = 70  },
+    { .r = 0,  .g = 0, .b = 150 },
+    { .r = 0,  .g = 0, .b = 255 },
+    { .r = 20, .g = 60, .b = 255 },
 };
 
 static uint8_t interpolate(
@@ -156,7 +156,7 @@ static void animation_worker(struct k_work *work)
             }
 
             pixels[i] = mix_colors(
-                (struct led_rgb){ .r = 255, .g = 0, .b = 0 },
+                (struct led_rgb){ .r = 0, .g = 0, .b = 255 },
                 blue,
                 (uint32_t)elapsed,
                 RED_FADE_MS
