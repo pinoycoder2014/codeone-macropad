@@ -1,3 +1,4 @@
+
 #define DT_DRV_COMPAT codeone_behavior_led_trigger
 
 #include <zephyr/device.h>
@@ -18,8 +19,7 @@
 
 #define LED_COUNT 4
 #define FRAME_INTERVAL_MS 20
-#define BLUE_CYCLE_MS 4000
-#define RED_FADE_MS 800
+#define WHITE_FADE_MS 800
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
@@ -45,14 +45,14 @@ static void animation_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 
-/* Blue animation color stops */
-/* Fixed turquoise-blue color */
+/* Fixed turquoise-blue background color */
 static const struct led_rgb BLUE_COLOR = {
     .r = 0,
     .g = 100,
     .b = 255
 };
 
+/* Smooth RGB interpolation */
 static uint8_t interpolate(
     uint8_t start,
     uint8_t end,
@@ -79,29 +79,9 @@ static struct led_rgb mix_colors(
     return result;
 }
 
-/* Continuously cycle through four shades of blue */
-static struct led_rgb get_blue_color(uint32_t now, int index)
-{
-    uint32_t phase =
-        (now + (index * 1000)) % BLUE_CYCLE_MS;
-
-    uint32_t segment = phase / 1000;
-    uint32_t position = phase % 1000;
-
-    uint32_t next = (segment + 1) % 4;
-
-    return mix_colors(
-        blue_colors[segment],
-        blue_colors[next],
-        position,
-        1000
-    );
-}
-
 static void animation_worker(struct k_work *work)
 {
     int64_t now = k_uptime_get();
-    uint32_t uptime = (uint32_t)now;
 
     struct led_state current[LED_COUNT];
     bool enabled;
@@ -112,7 +92,7 @@ static void animation_worker(struct k_work *work)
 
     for (int i = 0; i < LED_COUNT; i++) {
         if (led_states[i].fading &&
-            now - led_states[i].released_at >= RED_FADE_MS) {
+            now - led_states[i].released_at >= WHITE_FADE_MS) {
             led_states[i].fading = false;
         }
 
@@ -137,33 +117,40 @@ static void animation_worker(struct k_work *work)
 
     for (int i = 0; i < LED_COUNT; i++) {
 
-        struct led_rgb blue =
-            get_blue_color(uptime, i);
-
         if (current[i].pressed) {
-    /* Key pressed: bright white */
-    pixels[i].r = 255;
-    pixels[i].g = 255;
-    pixels[i].b = 255;
-}
-else if (current[i].fading) {
-    /* Slowly fade from white back to turquoise-blue */
-    int64_t elapsed = now - current[i].released_at;
+            /* Pressed: bright white */
+            pixels[i].r = 255;
+            pixels[i].g = 255;
+            pixels[i].b = 255;
+        }
+        else if (current[i].fading) {
+            /* Released: fade from white to fixed blue */
+            int64_t elapsed =
+                now - current[i].released_at;
 
-    if (elapsed < 0) {
-        elapsed = 0;
-    }
+            if (elapsed < 0) {
+                elapsed = 0;
+            }
 
-    pixels[i] = mix_colors(
-        (struct led_rgb){ .r = 255, .g = 255, .b = 255 },
-        BLUE_COLOR,
-        MIN((uint32_t)elapsed, RED_FADE_MS),
-        RED_FADE_MS
-    );
-}
-else {
-    pixels[i] = BLUE_COLOR;
-}
+            if (elapsed > WHITE_FADE_MS) {
+                elapsed = WHITE_FADE_MS;
+            }
+
+            pixels[i] = mix_colors(
+                (struct led_rgb){
+                    .r = 255,
+                    .g = 255,
+                    .b = 255
+                },
+                BLUE_COLOR,
+                (uint32_t)elapsed,
+                WHITE_FADE_MS
+            );
+        }
+        else {
+            /* Idle: steady turquoise-blue */
+            pixels[i] = BLUE_COLOR;
+        }
     }
 
     if (device_is_ready(led_strip)) {
@@ -251,7 +238,7 @@ BEHAVIOR_DT_INST_DEFINE(
     &codeone_led_api
 );
 
-/* Start blue animation automatically at boot */
+/* Start fixed blue LEDs automatically at boot */
 static int codeone_leds_init(void)
 {
     if (!device_is_ready(led_strip)) {
