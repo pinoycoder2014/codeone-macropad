@@ -7,7 +7,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
 #include <zephyr/sys/util.h>
-
+#include <zmk/event_manager.h>
+#include <zmk/events/position_state_changed.h>
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
 
