@@ -143,9 +143,9 @@ static void animation_worker(struct k_work *work)
             get_blue_color(uptime, i);
 
         if (current[i].pressed) {
-            pixels[i].r = 255;
+            pixels[i].r = 0;
             pixels[i].g = 0;
-            pixels[i].b = 0;
+            pixels[i].b = 255;
         }
         else if (current[i].fading) {
             int64_t elapsed =
