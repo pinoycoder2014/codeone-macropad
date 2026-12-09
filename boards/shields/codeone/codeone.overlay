@@ -44,6 +44,12 @@
         pwms = <&pwm0 0 PWM_HZ(2000) PWM_POLARITY_NORMAL>;
         status = "okay";
     };
+
+    codeone_led_behavior: codeone_led_behavior {
+        compatible = "codeone,behavior-led-trigger";
+        #binding-cells = <1>;
+        status = "okay";
+    };
 };
 
 &pwm0 {
@@ -67,7 +73,6 @@
         };
     };
 };
-
 
 &xiao_i2c {
     status = "okay";
