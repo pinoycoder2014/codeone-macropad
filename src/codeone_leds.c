@@ -20,6 +20,7 @@
 #define LED_COUNT 4
 #define FRAME_INTERVAL_MS 20
 #define WHITE_FADE_MS 800
+#define KEY1_HOLD_MS 3000
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
@@ -41,12 +42,15 @@ static struct k_spinlock led_lock;
 static struct led_rgb pixels[LED_COUNT];
 static bool leds_enabled = true;
 
-/* Prevent repeated toggling while both keys are held */
-static bool combo_latched = false;
+/* Key1 hold detection */
+static bool key1_pressed = false;
+static bool key1_hold_toggled = false;
 
 static void animation_worker(struct k_work *work);
+static void key1_hold_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
+K_WORK_DELAYABLE_DEFINE(key1_hold_work, key1_hold_worker);
 
 /* Fixed turquoise-blue background color */
 static const struct led_rgb BLUE_COLOR = {
@@ -82,6 +86,7 @@ static struct led_rgb mix_colors(
     return result;
 }
 
+/* LED animation worker */
 static void animation_worker(struct k_work *work)
 {
     int64_t now = k_uptime_get();
@@ -166,6 +171,21 @@ static void animation_worker(struct k_work *work)
     );
 }
 
+/* Toggle LEDs after key1 is held for 3 seconds */
+static void key1_hold_worker(struct k_work *work)
+{
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    if (key1_pressed && !key1_hold_toggled) {
+        key1_hold_toggled = true;
+        leds_enabled = !leds_enabled;
+    }
+
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
+}
+
 /* Called when a key is pressed */
 static int codeone_led_pressed(
     struct zmk_behavior_binding *binding,
@@ -182,16 +202,19 @@ static int codeone_led_pressed(
     led_states[index].pressed = true;
     led_states[index].fading = false;
 
-    /* Key1 (index 0) + Key4 (index 3) combo */
-    if (led_states[0].pressed &&
-        led_states[3].pressed &&
-        !combo_latched) {
-
-        combo_latched = true;
-        leds_enabled = !leds_enabled;
+    if (index == 0) {
+        key1_pressed = true;
+        key1_hold_toggled = false;
     }
 
     k_spin_unlock(&led_lock, key);
+
+    if (index == 0) {
+        k_work_reschedule(
+            &key1_hold_work,
+            K_MSEC(KEY1_HOLD_MS)
+        );
+    }
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
@@ -209,15 +232,19 @@ static int codeone_led_released(
         return -EINVAL;
     }
 
+    if (index == 0) {
+        k_work_cancel_delayable(&key1_hold_work);
+    }
+
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
     led_states[index].pressed = false;
     led_states[index].fading = true;
     led_states[index].released_at = k_uptime_get();
 
-    /* Allow the next simultaneous press to toggle again */
-    if (index == 0 || index == 3) {
-        combo_latched = false;
+    if (index == 0) {
+        key1_pressed = false;
+        key1_hold_toggled = false;
     }
 
     k_spin_unlock(&led_lock, key);
@@ -227,7 +254,7 @@ static int codeone_led_released(
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Toggle all four LEDs ON/OFF */
+/* Manual LED toggle function */
 void codeone_leds_toggle(void)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
