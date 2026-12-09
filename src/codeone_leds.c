@@ -21,6 +21,8 @@
 #define FRAME_INTERVAL_MS 20
 #define WHITE_FADE_MS 800
 #define IDLE_TIMEOUT_MS 60000
+#define CHRISTMAS_STEP_MS 180
+#define CHRISTMAS_DURATION_MS 2520
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
@@ -47,9 +49,13 @@ static uint8_t christmas_step = 0;
 
 static void animation_worker(struct k_work *work);
 static void idle_timeout_worker(struct k_work *work);
+static void christmas_animation_worker(struct k_work *work);
+static void christmas_animation_stop(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 K_WORK_DELAYABLE_DEFINE(idle_timeout_work, idle_timeout_worker);
+K_WORK_DELAYABLE_DEFINE(christmas_work, christmas_animation_worker);
+K_WORK_DELAYABLE_DEFINE(christmas_stop_work, christmas_animation_stop);
 
 static const struct led_rgb BLUE_COLOR = {
     .r = 0,
@@ -83,7 +89,6 @@ static struct led_rgb mix_colors(
     return result;
 }
 
-/* Start or update the Christmas LED animation. */
 void codeone_leds_music_set(bool enabled, uint8_t mask)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -107,31 +112,28 @@ void codeone_leds_music_set(bool enabled, uint8_t mask)
     k_work_reschedule(&animation_work, K_NO_WAIT);
 }
 
-/* Independent Christmas LED animation. No buzzer required. */
+static const uint8_t christmas_patterns[] = {
+    0x01, 0x02, 0x04, 0x08,
+    0x0C, 0x03, 0x06, 0x09,
+    0x0F, 0x00, 0x05, 0x0A,
+    0x0F, 0x00
+};
+
 static void christmas_animation_worker(struct k_work *work)
 {
-    static const uint8_t patterns[] = {
-        0x01, 0x02, 0x04, 0x08,
-        0x0C, 0x03, 0x06, 0x09,
-        0x0F, 0x00, 0x05, 0x0A,
-        0x0F, 0x00
-    };
-
     codeone_leds_music_set(
         true,
-        patterns[christmas_step]
+        christmas_patterns[christmas_step]
     );
 
     christmas_step++;
 
-    if (christmas_step >= ARRAY_SIZE(patterns)) {
-        christmas_step = 0;
+    if (christmas_step < ARRAY_SIZE(christmas_patterns)) {
+        k_work_reschedule(
+            &christmas_work,
+            K_MSEC(CHRISTMAS_STEP_MS)
+        );
     }
-
-    k_work_reschedule(
-        &christmas_work,
-        K_MSEC(180)
-    );
 }
 
 static void christmas_animation_stop(struct k_work *work)
@@ -140,26 +142,25 @@ static void christmas_animation_stop(struct k_work *work)
     codeone_leds_music_set(false, 0);
 }
 
-K_WORK_DELAYABLE_DEFINE(christmas_work, christmas_animation_worker);
-
 static void start_christmas_animation(void)
 {
     christmas_step = 0;
 
-    codeone_leds_music_set(true, 0x01);
+    k_work_cancel_delayable(&christmas_work);
+    k_work_cancel_delayable(&christmas_stop_work);
+
+    codeone_leds_music_set(true, christmas_patterns[0]);
 
     k_work_reschedule(
         &christmas_work,
-        K_NO_WAIT
+        K_MSEC(CHRISTMAS_STEP_MS)
     );
 
     k_work_reschedule(
         &christmas_stop_work,
-        K_MSEC(2520)
+        K_MSEC(CHRISTMAS_DURATION_MS)
     );
 }
-
-K_WORK_DELAYABLE_DEFINE(christmas_stop_work, christmas_animation_stop);
 
 static void idle_timeout_worker(struct k_work *work)
 {
@@ -303,7 +304,6 @@ static int codeone_led_pressed(
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
-    /* Key 4 starts the independent Christmas LED animation. */
     if (index == 3) {
         start_christmas_animation();
     }
