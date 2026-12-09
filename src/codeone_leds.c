@@ -45,13 +45,14 @@ static void animation_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 
-/* Fixed turquoise-blue background */
+/* Fixed turquoise-blue background color */
 static const struct led_rgb BLUE_COLOR = {
     .r = 0,
     .g = 100,
     .b = 255
 };
 
+/* Smooth RGB interpolation */
 static uint8_t interpolate(
     uint8_t start,
     uint8_t end,
@@ -115,15 +116,17 @@ static void animation_worker(struct k_work *work)
     }
 
     for (int i = 0; i < LED_COUNT; i++) {
+
         if (current[i].pressed) {
-            /* Pressed: white */
+            /* Pressed: bright white */
             pixels[i].r = 255;
             pixels[i].g = 255;
             pixels[i].b = 255;
         }
         else if (current[i].fading) {
-            /* Released: fade white to blue */
-            int64_t elapsed = now - current[i].released_at;
+            /* Released: fade from white to fixed blue */
+            int64_t elapsed =
+                now - current[i].released_at;
 
             if (elapsed < 0) {
                 elapsed = 0;
@@ -145,7 +148,7 @@ static void animation_worker(struct k_work *work)
             );
         }
         else {
-            /* Idle: steady blue */
+            /* Idle: steady turquoise-blue */
             pixels[i] = BLUE_COLOR;
         }
     }
@@ -160,7 +163,7 @@ static void animation_worker(struct k_work *work)
     );
 }
 
-/* Key pressed */
+/* Called when a key is pressed */
 static int codeone_led_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -183,7 +186,7 @@ static int codeone_led_pressed(
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Key released */
+/* Called when a key is released */
 static int codeone_led_released(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -207,7 +210,7 @@ static int codeone_led_released(
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Manual LED toggle API */
+/* Toggle all four LEDs ON/OFF */
 void codeone_leds_toggle(void)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -235,6 +238,7 @@ BEHAVIOR_DT_INST_DEFINE(
     &codeone_led_api
 );
 
+/* Start fixed blue LEDs automatically at boot */
 static int codeone_leds_init(void)
 {
     if (!device_is_ready(led_strip)) {
