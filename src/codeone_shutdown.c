@@ -14,6 +14,14 @@
 
 #include <stdint.h>
 
+K_SEM_DEFINE(christmas_play_sem, 0, 1);
+
+/* Called by codeone_leds.c when Key 4 is pressed */
+void codeone_christmas_play(void)
+{
+    k_sem_give(&christmas_play_sem);
+}
+
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
 #define BUZZER_NODE DT_NODELABEL(codeone_buzzer)
@@ -28,11 +36,7 @@ struct music_note {
     uint16_t duration;
 };
 
-/*
- * Deck the Halls melody.
- * Frequencies are in Hz; durations are in milliseconds.
- */
-
+/* Deck the Halls melody */
 static const struct music_note melody[] = {
 
     /* Deck the halls with boughs of holly */
@@ -74,8 +78,6 @@ static const struct music_note melody[] = {
 
 #define MELODY_COUNT (sizeof(melody) / sizeof(melody[0]))
 
-K_SEM_DEFINE(christmas_play_sem, 0, 1);
-
 static uint32_t music_random_state = 0x79A31B5D;
 
 static uint32_t music_random(void)
@@ -95,7 +97,7 @@ static void play_christmas_melody(void)
 
         const struct music_note *note = &melody[i];
 
-        /* Random selection of one or more white keys */
+        /* Randomly select one or more keys to flash white */
         uint8_t mask = (music_random() % 15) + 1;
 
         codeone_leds_music_set(true, mask);
@@ -124,12 +126,6 @@ static void play_christmas_melody(void)
     codeone_leds_music_set(false, 0);
 }
 
-/* Called by Key 4 */
-void codeone_christmas_play(void)
-{
-    k_sem_give(&christmas_play_sem);
-}
-
 /* Startup melody and subsequent Key 4 requests */
 static void christmas_music_thread(
     void *a,
@@ -150,6 +146,7 @@ static void christmas_music_thread(
     /* Play once automatically at startup */
     play_christmas_melody();
 
+    /* Wait for Key 4 to request another playback */
     while (true) {
         k_sem_take(&christmas_play_sem, K_FOREVER);
         play_christmas_melody();
@@ -166,7 +163,7 @@ K_THREAD_DEFINE(
     0
 );
 
-/* Existing shutdown behavior retained */
+/* Existing shutdown behavior */
 static int codeone_shutdown_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -212,5 +209,5 @@ BEHAVIOR_DT_INST_DEFINE(
     &codeone_shutdown_api
 );
 
-#endif
-#endif
+#endif /* DT_NODE_EXISTS(BUZZER_NODE) */
+#endif /* DT_HAS_COMPAT_STATUS_OKAY */
