@@ -102,13 +102,6 @@ void codeone_leds_music_set(bool enabled, uint8_t mask)
 
     k_spin_unlock(&led_lock, key);
 
-    if (enabled) {
-        k_work_reschedule(
-            &idle_timeout_work,
-            K_MSEC(IDLE_TIMEOUT_MS)
-        );
-    }
-
     k_work_reschedule(&animation_work, K_NO_WAIT);
 }
 
