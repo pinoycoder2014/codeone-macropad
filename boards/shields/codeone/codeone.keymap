@@ -8,17 +8,17 @@
             compatible = "codeone,behavior-led-trigger";
             #binding-cells = <1>;
         };
+
+        key1_led_ht: key1_led_ht {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            flavor = "tap-preferred";
+            tapping-term-ms = <3000>;
+            bindings = <&codeone_led_trigger>, <&kp>;
+        };
     };
 
     macros {
-        codeone_key1_tap: codeone_key1_tap {
-            compatible = "zmk,behavior-macro-one-param";
-            #binding-cells = <1>;
-            bindings =
-                <&codeone_led_trigger 0>,
-                <&macro_param_1to1 &kp MACRO_PLACEHOLDER>;
-        };
-
         codeone_key2_tap: codeone_key2_tap {
             compatible = "zmk,behavior-macro-one-param";
             #binding-cells = <1>;
@@ -49,7 +49,7 @@
 
         default_layer {
             bindings = <
-                &codeone_key1_tap A
+                &key1_led_ht 0 A
                 &codeone_key2_tap B
                 &codeone_key3_tap C
                 &codeone_key4_tap D
