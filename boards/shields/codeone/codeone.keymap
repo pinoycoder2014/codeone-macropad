@@ -10,10 +10,7 @@
             #binding-cells = <1>;
         };
 
-        codeone_shutdown: codeone_shutdown {
-            compatible = "codeone,behavior-shutdown";
-            #binding-cells = <1>;
-        };
+
 
         codeone_key1_hold_tap: codeone_key1_hold_tap {
             compatible = "zmk,behavior-hold-tap";
