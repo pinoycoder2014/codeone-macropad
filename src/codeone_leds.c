@@ -41,6 +41,9 @@ static struct k_spinlock led_lock;
 static struct led_rgb pixels[LED_COUNT];
 static bool leds_enabled = true;
 
+/* Prevent repeated toggling while both keys are held */
+static bool combo_latched = false;
+
 static void animation_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
@@ -179,6 +182,15 @@ static int codeone_led_pressed(
     led_states[index].pressed = true;
     led_states[index].fading = false;
 
+    /* Key1 (index 0) + Key4 (index 3) combo */
+    if (led_states[0].pressed &&
+        led_states[3].pressed &&
+        !combo_latched) {
+
+        combo_latched = true;
+        leds_enabled = !leds_enabled;
+    }
+
     k_spin_unlock(&led_lock, key);
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
@@ -202,6 +214,11 @@ static int codeone_led_released(
     led_states[index].pressed = false;
     led_states[index].fading = true;
     led_states[index].released_at = k_uptime_get();
+
+    /* Allow the next simultaneous press to toggle again */
+    if (index == 0 || index == 3) {
+        combo_latched = false;
+    }
 
     k_spin_unlock(&led_lock, key);
 
