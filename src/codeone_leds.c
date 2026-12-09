@@ -373,7 +373,7 @@ static int codeone_leds_init(void)
     );
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
-
+    start_christmas_animation();
     return 0;
 }
 
