@@ -20,7 +20,6 @@
 #define LED_COUNT 4
 #define FRAME_INTERVAL_MS 20
 #define WHITE_FADE_MS 800
-#define KEY1_HOLD_MS 3000
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
@@ -42,15 +41,9 @@ static struct k_spinlock led_lock;
 static struct led_rgb pixels[LED_COUNT];
 static bool leds_enabled = true;
 
-/* Key 1 hold detection */
-static bool key1_pressed = false;
-static bool key1_hold_toggled = false;
-
 static void animation_worker(struct k_work *work);
-static void key1_hold_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
-K_WORK_DELAYABLE_DEFINE(key1_hold_work, key1_hold_worker);
 
 /* Fixed turquoise-blue background */
 static const struct led_rgb BLUE_COLOR = {
@@ -83,21 +76,6 @@ static struct led_rgb mix_colors(
     result.b = interpolate(a.b, b.b, position, range);
 
     return result;
-}
-
-/* Toggle LEDs after Key 1 has been held for 3 seconds */
-static void key1_hold_worker(struct k_work *work)
-{
-    k_spinlock_key_t key = k_spin_lock(&led_lock);
-
-    if (key1_pressed && !key1_hold_toggled) {
-        key1_hold_toggled = true;
-        leds_enabled = !leds_enabled;
-    }
-
-    k_spin_unlock(&led_lock, key);
-
-    k_work_reschedule(&animation_work, K_NO_WAIT);
 }
 
 static void animation_worker(struct k_work *work)
@@ -138,11 +116,13 @@ static void animation_worker(struct k_work *work)
 
     for (int i = 0; i < LED_COUNT; i++) {
         if (current[i].pressed) {
+            /* Pressed: white */
             pixels[i].r = 255;
             pixels[i].g = 255;
             pixels[i].b = 255;
         }
         else if (current[i].fading) {
+            /* Released: fade white to blue */
             int64_t elapsed = now - current[i].released_at;
 
             if (elapsed < 0) {
@@ -165,6 +145,7 @@ static void animation_worker(struct k_work *work)
             );
         }
         else {
+            /* Idle: steady blue */
             pixels[i] = BLUE_COLOR;
         }
     }
@@ -179,7 +160,7 @@ static void animation_worker(struct k_work *work)
     );
 }
 
-/* Key press */
+/* Key pressed */
 static int codeone_led_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -195,26 +176,14 @@ static int codeone_led_pressed(
     led_states[index].pressed = true;
     led_states[index].fading = false;
 
-    if (index == 0) {
-        key1_pressed = true;
-        key1_hold_toggled = false;
-    }
-
     k_spin_unlock(&led_lock, key);
-
-    if (index == 0) {
-        k_work_reschedule(
-            &key1_hold_work,
-            K_MSEC(KEY1_HOLD_MS)
-        );
-    }
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Key release */
+/* Key released */
 static int codeone_led_released(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -231,22 +200,14 @@ static int codeone_led_released(
     led_states[index].fading = true;
     led_states[index].released_at = k_uptime_get();
 
-    if (index == 0) {
-        key1_pressed = false;
-    }
-
     k_spin_unlock(&led_lock, key);
-
-    if (index == 0) {
-        k_work_cancel_delayable(&key1_hold_work);
-    }
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Existing manual toggle function */
+/* Manual LED toggle API */
 void codeone_leds_toggle(void)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
