@@ -24,6 +24,18 @@
 #define CHRISTMAS_STEP_MS 180
 #define CHRISTMAS_DURATION_MS 2520
 
+#define RED_HOLD_MS 600
+#define RED_FADE_MS 1600
+
+#define POLICE_BLINK_MS 150
+#define POLICE_DURATION_MS 1800
+#define POLICE_FADE_MS 1200
+
+#define WAVE_STEP_MS 180
+#define WAVE_CYCLES 3
+#define WAVE_PERIOD_STEPS 6
+#define WAVE_DURATION_MS (WAVE_STEP_MS * WAVE_PERIOD_STEPS * WAVE_CYCLES)
+
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
 
@@ -38,6 +50,13 @@ struct led_state {
     int64_t released_at;
 };
 
+enum led_effect {
+    EFFECT_NONE,
+    EFFECT_RED,
+    EFFECT_POLICE,
+    EFFECT_WAVE
+};
+
 static struct led_state led_states[LED_COUNT];
 static struct k_spinlock led_lock;
 static struct led_rgb pixels[LED_COUNT];
@@ -46,6 +65,9 @@ static bool leds_enabled = true;
 static bool music_mode = false;
 static uint8_t music_mask = 0;
 static uint8_t christmas_step = 0;
+
+static enum led_effect active_effect = EFFECT_NONE;
+static int64_t effect_started_at = 0;
 
 static void animation_worker(struct k_work *work);
 static void idle_timeout_worker(struct k_work *work);
@@ -63,12 +85,34 @@ static const struct led_rgb BLUE_COLOR = {
     .b = 255
 };
 
+static const struct led_rgb RED_COLOR = {
+    .r = 255,
+    .g = 0,
+    .b = 0
+};
+
+static const struct led_rgb GREEN_COLOR = {
+    .r = 0,
+    .g = 255,
+    .b = 0
+};
+
+static const struct led_rgb PURPLE_COLOR = {
+    .r = 180,
+    .g = 0,
+    .b = 255
+};
+
 static uint8_t interpolate(
     uint8_t start,
     uint8_t end,
     uint32_t position,
     uint32_t range)
 {
+    if (range == 0 || position >= range) {
+        return end;
+    }
+
     return start +
         (((int32_t)end - start) * (int32_t)position) /
         (int32_t)range;
@@ -89,6 +133,20 @@ static struct led_rgb mix_colors(
     return result;
 }
 
+static struct led_rgb scale_color(
+    struct led_rgb color,
+    uint8_t brightness)
+{
+    struct led_rgb result;
+
+    result.r = ((uint16_t)color.r * brightness) / 255;
+    result.g = ((uint16_t)color.g * brightness) / 255;
+    result.b = ((uint16_t)color.b * brightness) / 255;
+
+    return result;
+}
+
+/* Existing Christmas LED control */
 void codeone_leds_music_set(bool enabled, uint8_t mask)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -142,7 +200,14 @@ static void start_christmas_animation(void)
     k_work_cancel_delayable(&christmas_work);
     k_work_cancel_delayable(&christmas_stop_work);
 
-    codeone_leds_music_set(true, christmas_patterns[0]);
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+    active_effect = EFFECT_NONE;
+    music_mode = true;
+    music_mask = christmas_patterns[0];
+    leds_enabled = true;
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
 
     k_work_reschedule(
         &christmas_work,
@@ -155,14 +220,35 @@ static void start_christmas_animation(void)
     );
 }
 
+/* Start one of the three new key effects */
+static void start_key_effect(enum led_effect effect)
+{
+    k_work_cancel_delayable(&christmas_work);
+    k_work_cancel_delayable(&christmas_stop_work);
+
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    active_effect = effect;
+    effect_started_at = k_uptime_get();
+
+    music_mode = false;
+    music_mask = 0;
+    leds_enabled = true;
+
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
+}
+
+/* Turn everything off after 60 seconds of inactivity */
 static void idle_timeout_worker(struct k_work *work)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
-    /* Force all LED modes off after inactivity */
     leds_enabled = false;
     music_mode = false;
     music_mask = 0;
+    active_effect = EFFECT_NONE;
 
     for (int i = 0; i < LED_COUNT; i++) {
         led_states[i].pressed = false;
@@ -171,11 +257,9 @@ static void idle_timeout_worker(struct k_work *work)
 
     k_spin_unlock(&led_lock, key);
 
-    /* Stop any remaining Christmas animation */
     k_work_cancel_delayable(&christmas_work);
     k_work_cancel_delayable(&christmas_stop_work);
 
-    /* Update LEDs immediately */
     k_work_reschedule(&animation_work, K_NO_WAIT);
 }
 
@@ -184,15 +268,22 @@ static void animation_worker(struct k_work *work)
     int64_t now = k_uptime_get();
 
     struct led_state current[LED_COUNT];
+
     bool enabled;
     bool playing_music;
     uint8_t current_mask;
+
+    enum led_effect effect;
+    int64_t effect_elapsed;
 
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
     enabled = leds_enabled;
     playing_music = music_mode;
     current_mask = music_mask;
+
+    effect = active_effect;
+    effect_elapsed = now - effect_started_at;
 
     for (int i = 0; i < LED_COUNT; i++) {
         if (led_states[i].fading &&
@@ -205,16 +296,182 @@ static void animation_worker(struct k_work *work)
 
     k_spin_unlock(&led_lock, key);
 
+    /* EFFECT 1: All red, then fade back to blue */
+    if (effect == EFFECT_RED) {
+
+        if (effect_elapsed < RED_HOLD_MS) {
+            for (int i = 0; i < LED_COUNT; i++) {
+                pixels[i] = RED_COLOR;
+            }
+        }
+        else if (effect_elapsed < RED_HOLD_MS + RED_FADE_MS) {
+            uint32_t fade_elapsed =
+                (uint32_t)(effect_elapsed - RED_HOLD_MS);
+
+            struct led_rgb color = mix_colors(
+                RED_COLOR,
+                BLUE_COLOR,
+                fade_elapsed,
+                RED_FADE_MS
+            );
+
+            for (int i = 0; i < LED_COUNT; i++) {
+                pixels[i] = color;
+            }
+        }
+        else {
+            key = k_spin_lock(&led_lock);
+            active_effect = EFFECT_NONE;
+            k_spin_unlock(&led_lock, key);
+
+            effect = EFFECT_NONE;
+        }
+    }
+
+    /* EFFECT 2: Alternating red and blue police lights */
+    if (effect == EFFECT_POLICE) {
+
+        if (effect_elapsed < POLICE_DURATION_MS) {
+
+            bool alternate =
+                ((effect_elapsed / POLICE_BLINK_MS) % 2) != 0;
+
+            for (int i = 0; i < LED_COUNT; i++) {
+                bool red_led = ((i % 2) == 0);
+
+                if (alternate) {
+                    red_led = !red_led;
+                }
+
+                pixels[i] = red_led ? RED_COLOR : BLUE_COLOR;
+            }
+        }
+        else if (effect_elapsed <
+                 POLICE_DURATION_MS + POLICE_FADE_MS) {
+
+            uint32_t fade_elapsed =
+                (uint32_t)(effect_elapsed - POLICE_DURATION_MS);
+
+            bool alternate =
+                ((POLICE_DURATION_MS / POLICE_BLINK_MS) % 2) != 0;
+
+            for (int i = 0; i < LED_COUNT; i++) {
+                bool red_led = ((i % 2) == 0);
+
+                if (alternate) {
+                    red_led = !red_led;
+                }
+
+                struct led_rgb start_color =
+                    red_led ? RED_COLOR : BLUE_COLOR;
+
+                pixels[i] = mix_colors(
+                    start_color,
+                    BLUE_COLOR,
+                    fade_elapsed,
+                    POLICE_FADE_MS
+                );
+            }
+        }
+        else {
+            key = k_spin_lock(&led_lock);
+            active_effect = EFFECT_NONE;
+            k_spin_unlock(&led_lock, key);
+
+            effect = EFFECT_NONE;
+        }
+    }
+
+    /* EFFECT 3: Green-to-purple wave, forward and backward 3 times */
+    if (effect == EFFECT_WAVE) {
+
+        if (effect_elapsed < WAVE_DURATION_MS) {
+
+            uint32_t step =
+                (uint32_t)(effect_elapsed / WAVE_STEP_MS);
+
+            uint32_t position = step % WAVE_PERIOD_STEPS;
+
+            uint32_t wave_position;
+
+            if (position <= 3) {
+                wave_position = position;
+            }
+            else {
+                wave_position = WAVE_PERIOD_STEPS - position;
+            }
+
+            struct led_rgb wave_color = mix_colors(
+                GREEN_COLOR,
+                PURPLE_COLOR,
+                wave_position,
+                3
+            );
+
+            for (int i = 0; i < LED_COUNT; i++) {
+
+                int distance = i - (int)wave_position;
+
+                if (distance < 0) {
+                    distance = -distance;
+                }
+
+                uint8_t brightness;
+
+                if (distance == 0) {
+                    brightness = 255;
+                }
+                else if (distance == 1) {
+                    brightness = 110;
+                }
+                else {
+                    brightness = 20;
+                }
+
+                pixels[i] = scale_color(
+                    wave_color,
+                    brightness
+                );
+            }
+        }
+        else {
+            key = k_spin_lock(&led_lock);
+            active_effect = EFFECT_NONE;
+            k_spin_unlock(&led_lock, key);
+
+            effect = EFFECT_NONE;
+        }
+    }
+
+    /* Write effect output and continue animation while active */
+    if (effect != EFFECT_NONE) {
+
+        if (device_is_ready(led_strip)) {
+            led_strip_update_rgb(
+                led_strip,
+                pixels,
+                LED_COUNT
+            );
+        }
+
+        k_work_reschedule(
+            &animation_work,
+            K_MSEC(FRAME_INTERVAL_MS)
+        );
+
+        return;
+    }
+
+    /* Existing Christmas animation */
     if (playing_music) {
+
         for (int i = 0; i < LED_COUNT; i++) {
 
-            /* Physical keypress has priority */
             if (current[i].pressed) {
                 pixels[i].r = 255;
                 pixels[i].g = 255;
                 pixels[i].b = 255;
             }
-            /* Christmas animation */
             else if (current_mask & (1U << i)) {
                 pixels[i].r = 255;
                 pixels[i].g = 255;
@@ -241,7 +498,9 @@ static void animation_worker(struct k_work *work)
         return;
     }
 
+    /* Normal LED OFF mode */
     if (!enabled) {
+
         for (int i = 0; i < LED_COUNT; i++) {
             pixels[i].r = 0;
             pixels[i].g = 0;
@@ -249,22 +508,37 @@ static void animation_worker(struct k_work *work)
         }
 
         if (device_is_ready(led_strip)) {
-            led_strip_update_rgb(led_strip, pixels, LED_COUNT);
+            led_strip_update_rgb(
+                led_strip,
+                pixels,
+                LED_COUNT
+            );
         }
 
         return;
     }
 
+    /* Normal keypress and fade animation */
     for (int i = 0; i < LED_COUNT; i++) {
+
         if (current[i].pressed) {
+
             pixels[i].r = 255;
             pixels[i].g = 255;
             pixels[i].b = 255;
-        } else if (current[i].fading) {
-            int64_t elapsed = now - current[i].released_at;
+        }
+        else if (current[i].fading) {
 
-            if (elapsed < 0) elapsed = 0;
-            if (elapsed > WHITE_FADE_MS) elapsed = WHITE_FADE_MS;
+            int64_t elapsed =
+                now - current[i].released_at;
+
+            if (elapsed < 0) {
+                elapsed = 0;
+            }
+
+            if (elapsed > WHITE_FADE_MS) {
+                elapsed = WHITE_FADE_MS;
+            }
 
             pixels[i] = mix_colors(
                 (struct led_rgb){
@@ -276,13 +550,18 @@ static void animation_worker(struct k_work *work)
                 (uint32_t)elapsed,
                 WHITE_FADE_MS
             );
-        } else {
+        }
+        else {
             pixels[i] = BLUE_COLOR;
         }
     }
 
     if (device_is_ready(led_strip)) {
-        led_strip_update_rgb(led_strip, pixels, LED_COUNT);
+        led_strip_update_rgb(
+            led_strip,
+            pixels,
+            LED_COUNT
+        );
     }
 
     k_work_reschedule(
@@ -304,11 +583,13 @@ static int codeone_led_pressed(
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
     leds_enabled = true;
+
     led_states[index].pressed = true;
     led_states[index].fading = false;
 
     k_spin_unlock(&led_lock, key);
 
+    /* Reset the 60-second timeout only on a physical keypress */
     k_work_reschedule(
         &idle_timeout_work,
         K_MSEC(IDLE_TIMEOUT_MS)
@@ -316,7 +597,16 @@ static int codeone_led_pressed(
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
-    if (index == 3) {
+    if (index == 0) {
+        start_key_effect(EFFECT_RED);
+    }
+    else if (index == 1) {
+        start_key_effect(EFFECT_POLICE);
+    }
+    else if (index == 2) {
+        start_key_effect(EFFECT_WAVE);
+    }
+    else if (index == 3) {
         start_christmas_animation();
     }
 
@@ -385,7 +675,9 @@ static int codeone_leds_init(void)
     );
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
+
     start_christmas_animation();
+
     return 0;
 }
 
