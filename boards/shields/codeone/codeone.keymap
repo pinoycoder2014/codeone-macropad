@@ -1,3 +1,4 @@
+
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
 #include <dt-bindings/zmk/bt.h>
@@ -7,6 +8,20 @@
         codeone_led_trigger: codeone_led_trigger {
             compatible = "codeone,behavior-led-trigger";
             #binding-cells = <1>;
+        };
+
+        codeone_shutdown: codeone_shutdown {
+            compatible = "codeone,behavior-shutdown";
+            #binding-cells = <1>;
+        };
+
+        codeone_key1_hold_tap: codeone_key1_hold_tap {
+            compatible = "zmk,behavior-hold-tap";
+            label = "CODEONE_KEY1_HOLD_TAP";
+            #binding-cells = <2>;
+            tapping-term-ms = <3000>;
+            flavor = "hold-preferred";
+            bindings = <&codeone_key1_tap>, <&codeone_shutdown>;
         };
     };
 
@@ -49,7 +64,7 @@
 
         default_layer {
             bindings = <
-                &codeone_key1_tap A
+                &codeone_key1_hold_tap A 0
                 &codeone_key2_tap B
                 &codeone_key3_tap C
                 &codeone_key4_tap D
