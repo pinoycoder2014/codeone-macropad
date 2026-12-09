@@ -208,17 +208,30 @@ static void animation_worker(struct k_work *work)
 
     if (playing_music) {
         for (int i = 0; i < LED_COUNT; i++) {
-            if (current_mask & (1U << i)) {
+
+            /* Physical keypress has priority */
+            if (current[i].pressed) {
                 pixels[i].r = 255;
                 pixels[i].g = 255;
                 pixels[i].b = 255;
-            } else {
+            }
+            /* Christmas animation */
+            else if (current_mask & (1U << i)) {
+                pixels[i].r = 255;
+                pixels[i].g = 255;
+                pixels[i].b = 255;
+            }
+            else {
                 pixels[i] = BLUE_COLOR;
             }
         }
 
         if (device_is_ready(led_strip)) {
-            led_strip_update_rgb(led_strip, pixels, LED_COUNT);
+            led_strip_update_rgb(
+                led_strip,
+                pixels,
+                LED_COUNT
+            );
         }
 
         k_work_reschedule(
