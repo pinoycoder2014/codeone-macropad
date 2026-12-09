@@ -20,6 +20,7 @@
 #define LED_COUNT 4
 #define FRAME_INTERVAL_MS 20
 #define WHITE_FADE_MS 800
+#define IDLE_TIMEOUT_MS 60000
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
@@ -42,8 +43,10 @@ static struct led_rgb pixels[LED_COUNT];
 static bool leds_enabled = true;
 
 static void animation_worker(struct k_work *work);
+static void idle_timeout_worker(struct k_work *work);
 
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
+K_WORK_DELAYABLE_DEFINE(idle_timeout_work, idle_timeout_worker);
 
 /* Fixed turquoise-blue background color */
 static const struct led_rgb BLUE_COLOR = {
@@ -52,7 +55,6 @@ static const struct led_rgb BLUE_COLOR = {
     .b = 255
 };
 
-/* Smooth RGB interpolation */
 static uint8_t interpolate(
     uint8_t start,
     uint8_t end,
@@ -77,6 +79,23 @@ static struct led_rgb mix_colors(
     result.b = interpolate(a.b, b.b, position, range);
 
     return result;
+}
+
+/* Turn all LEDs off after 60 seconds of inactivity */
+static void idle_timeout_worker(struct k_work *work)
+{
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    leds_enabled = false;
+
+    for (int i = 0; i < LED_COUNT; i++) {
+        led_states[i].pressed = false;
+        led_states[i].fading = false;
+    }
+
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
 }
 
 static void animation_worker(struct k_work *work)
@@ -124,7 +143,7 @@ static void animation_worker(struct k_work *work)
             pixels[i].b = 255;
         }
         else if (current[i].fading) {
-            /* Released: fade from white to fixed blue */
+            /* Released: fade from white to blue */
             int64_t elapsed =
                 now - current[i].released_at;
 
@@ -148,7 +167,7 @@ static void animation_worker(struct k_work *work)
             );
         }
         else {
-            /* Idle: steady turquoise-blue */
+            /* Idle: steady blue */
             pixels[i] = BLUE_COLOR;
         }
     }
@@ -176,10 +195,19 @@ static int codeone_led_pressed(
 
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
+    /* Wake LEDs if they were off */
+    leds_enabled = true;
+
     led_states[index].pressed = true;
     led_states[index].fading = false;
 
     k_spin_unlock(&led_lock, key);
+
+    /* Reset inactivity countdown */
+    k_work_reschedule(
+        &idle_timeout_work,
+        K_MSEC(IDLE_TIMEOUT_MS)
+    );
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
@@ -210,7 +238,7 @@ static int codeone_led_released(
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Toggle all four LEDs ON/OFF */
+/* Manually toggle all four LEDs */
 void codeone_leds_toggle(void)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -238,12 +266,17 @@ BEHAVIOR_DT_INST_DEFINE(
     &codeone_led_api
 );
 
-/* Start fixed blue LEDs automatically at boot */
+/* Start blue LEDs and inactivity countdown at boot */
 static int codeone_leds_init(void)
 {
     if (!device_is_ready(led_strip)) {
         return -ENODEV;
     }
+
+    k_work_reschedule(
+        &idle_timeout_work,
+        K_MSEC(IDLE_TIMEOUT_MS)
+    );
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
