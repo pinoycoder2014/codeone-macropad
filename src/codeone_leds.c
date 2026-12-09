@@ -159,17 +159,23 @@ static void idle_timeout_worker(struct k_work *work)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
-    if (!music_mode) {
-        leds_enabled = false;
+    /* Force all LED modes off after inactivity */
+    leds_enabled = false;
+    music_mode = false;
+    music_mask = 0;
 
-        for (int i = 0; i < LED_COUNT; i++) {
-            led_states[i].pressed = false;
-            led_states[i].fading = false;
-        }
+    for (int i = 0; i < LED_COUNT; i++) {
+        led_states[i].pressed = false;
+        led_states[i].fading = false;
     }
 
     k_spin_unlock(&led_lock, key);
 
+    /* Stop any remaining Christmas animation */
+    k_work_cancel_delayable(&christmas_work);
+    k_work_cancel_delayable(&christmas_stop_work);
+
+    /* Update LEDs immediately */
     k_work_reschedule(&animation_work, K_NO_WAIT);
 }
 
