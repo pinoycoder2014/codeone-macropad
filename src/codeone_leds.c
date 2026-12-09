@@ -83,7 +83,7 @@ static struct led_rgb mix_colors(
     return result;
 }
 
-/* Control random white LEDs during Christmas music */
+/* Christmas music LED control */
 void codeone_leds_music_set(bool enabled, uint8_t mask)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -91,7 +91,18 @@ void codeone_leds_music_set(bool enabled, uint8_t mask)
     music_mode = enabled;
     music_mask = mask & 0x0F;
 
+    if (enabled) {
+        leds_enabled = true;
+    }
+
     k_spin_unlock(&led_lock, key);
+
+    if (enabled) {
+        k_work_reschedule(
+            &idle_timeout_work,
+            K_MSEC(IDLE_TIMEOUT_MS)
+        );
+    }
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 }
@@ -100,11 +111,14 @@ static void idle_timeout_worker(struct k_work *work)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
-    leds_enabled = false;
+    /* Do not turn off LEDs while music is playing */
+    if (!music_mode) {
+        leds_enabled = false;
 
-    for (int i = 0; i < LED_COUNT; i++) {
-        led_states[i].pressed = false;
-        led_states[i].fading = false;
+        for (int i = 0; i < LED_COUNT; i++) {
+            led_states[i].pressed = false;
+            led_states[i].fading = false;
+        }
     }
 
     k_spin_unlock(&led_lock, key);
@@ -138,23 +152,14 @@ static void animation_worker(struct k_work *work)
 
     k_spin_unlock(&led_lock, key);
 
-    if (!enabled) {
-        for (int i = 0; i < LED_COUNT; i++) {
-            pixels[i].r = 0;
-            pixels[i].g = 0;
-            pixels[i].b = 0;
-        }
-
-        if (device_is_ready(led_strip)) {
-            led_strip_update_rgb(led_strip, pixels, LED_COUNT);
-        }
-
-        return;
-    }
-
-    /* Christmas music overrides normal LED animation */
+    /*
+     * CHRISTMAS MUSIC MODE
+     * This must run before the normal LED off check.
+     */
     if (playing_music) {
+
         for (int i = 0; i < LED_COUNT; i++) {
+
             if (current_mask & (1U << i)) {
                 pixels[i].r = 255;
                 pixels[i].g = 255;
@@ -165,7 +170,11 @@ static void animation_worker(struct k_work *work)
         }
 
         if (device_is_ready(led_strip)) {
-            led_strip_update_rgb(led_strip, pixels, LED_COUNT);
+            led_strip_update_rgb(
+                led_strip,
+                pixels,
+                LED_COUNT
+            );
         }
 
         k_work_reschedule(
@@ -176,14 +185,37 @@ static void animation_worker(struct k_work *work)
         return;
     }
 
+    /* Normal LED OFF mode */
+    if (!enabled) {
+
+        for (int i = 0; i < LED_COUNT; i++) {
+            pixels[i].r = 0;
+            pixels[i].g = 0;
+            pixels[i].b = 0;
+        }
+
+        if (device_is_ready(led_strip)) {
+            led_strip_update_rgb(
+                led_strip,
+                pixels,
+                LED_COUNT
+            );
+        }
+
+        return;
+    }
+
+    /* Normal keypress and fade animation */
     for (int i = 0; i < LED_COUNT; i++) {
 
         if (current[i].pressed) {
+
             pixels[i].r = 255;
             pixels[i].g = 255;
             pixels[i].b = 255;
         }
         else if (current[i].fading) {
+
             int64_t elapsed =
                 now - current[i].released_at;
 
@@ -212,7 +244,11 @@ static void animation_worker(struct k_work *work)
     }
 
     if (device_is_ready(led_strip)) {
-        led_strip_update_rgb(led_strip, pixels, LED_COUNT);
+        led_strip_update_rgb(
+            led_strip,
+            pixels,
+            LED_COUNT
+        );
     }
 
     k_work_reschedule(
@@ -240,7 +276,6 @@ static int codeone_led_pressed(
 
     k_spin_unlock(&led_lock, key);
 
-    /* Reset 60-second inactivity timer */
     k_work_reschedule(
         &idle_timeout_work,
         K_MSEC(IDLE_TIMEOUT_MS)
@@ -248,7 +283,7 @@ static int codeone_led_pressed(
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
-    /* Key 4 triggers the Christmas melody */
+    /* Key 4 triggers Christmas melody */
     if (index == 3) {
         codeone_christmas_play();
     }
