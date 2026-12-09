@@ -40,7 +40,10 @@ static struct led_state led_states[LED_COUNT];
 static struct k_spinlock led_lock;
 
 static struct led_rgb pixels[LED_COUNT];
+
 static bool leds_enabled = true;
+static bool music_mode = false;
+static uint8_t music_mask = 0;
 
 static void animation_worker(struct k_work *work);
 static void idle_timeout_worker(struct k_work *work);
@@ -48,7 +51,6 @@ static void idle_timeout_worker(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(animation_work, animation_worker);
 K_WORK_DELAYABLE_DEFINE(idle_timeout_work, idle_timeout_worker);
 
-/* Fixed turquoise-blue background color */
 static const struct led_rgb BLUE_COLOR = {
     .r = 0,
     .g = 100,
@@ -81,7 +83,19 @@ static struct led_rgb mix_colors(
     return result;
 }
 
-/* Turn all LEDs off after 60 seconds of inactivity */
+/* Control random white LEDs during Christmas music */
+void codeone_leds_music_set(bool enabled, uint8_t mask)
+{
+    k_spinlock_key_t key = k_spin_lock(&led_lock);
+
+    music_mode = enabled;
+    music_mask = mask & 0x0F;
+
+    k_spin_unlock(&led_lock, key);
+
+    k_work_reschedule(&animation_work, K_NO_WAIT);
+}
+
 static void idle_timeout_worker(struct k_work *work)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -104,10 +118,14 @@ static void animation_worker(struct k_work *work)
 
     struct led_state current[LED_COUNT];
     bool enabled;
+    bool playing_music;
+    uint8_t current_mask;
 
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
     enabled = leds_enabled;
+    playing_music = music_mode;
+    current_mask = music_mask;
 
     for (int i = 0; i < LED_COUNT; i++) {
         if (led_states[i].fading &&
@@ -134,16 +152,38 @@ static void animation_worker(struct k_work *work)
         return;
     }
 
+    /* Christmas music overrides normal LED animation */
+    if (playing_music) {
+        for (int i = 0; i < LED_COUNT; i++) {
+            if (current_mask & (1U << i)) {
+                pixels[i].r = 255;
+                pixels[i].g = 255;
+                pixels[i].b = 255;
+            } else {
+                pixels[i] = BLUE_COLOR;
+            }
+        }
+
+        if (device_is_ready(led_strip)) {
+            led_strip_update_rgb(led_strip, pixels, LED_COUNT);
+        }
+
+        k_work_reschedule(
+            &animation_work,
+            K_MSEC(FRAME_INTERVAL_MS)
+        );
+
+        return;
+    }
+
     for (int i = 0; i < LED_COUNT; i++) {
 
         if (current[i].pressed) {
-            /* Pressed: bright white */
             pixels[i].r = 255;
             pixels[i].g = 255;
             pixels[i].b = 255;
         }
         else if (current[i].fading) {
-            /* Released: fade from white to blue */
             int64_t elapsed =
                 now - current[i].released_at;
 
@@ -167,7 +207,6 @@ static void animation_worker(struct k_work *work)
             );
         }
         else {
-            /* Idle: steady blue */
             pixels[i] = BLUE_COLOR;
         }
     }
@@ -182,7 +221,6 @@ static void animation_worker(struct k_work *work)
     );
 }
 
-/* Called when a key is pressed */
 static int codeone_led_pressed(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -195,7 +233,6 @@ static int codeone_led_pressed(
 
     k_spinlock_key_t key = k_spin_lock(&led_lock);
 
-    /* Wake LEDs if they were off */
     leds_enabled = true;
 
     led_states[index].pressed = true;
@@ -203,7 +240,7 @@ static int codeone_led_pressed(
 
     k_spin_unlock(&led_lock, key);
 
-    /* Reset inactivity countdown */
+    /* Reset 60-second inactivity timer */
     k_work_reschedule(
         &idle_timeout_work,
         K_MSEC(IDLE_TIMEOUT_MS)
@@ -211,10 +248,14 @@ static int codeone_led_pressed(
 
     k_work_reschedule(&animation_work, K_NO_WAIT);
 
+    /* Key 4 triggers the Christmas melody */
+    if (index == 3) {
+        codeone_christmas_play();
+    }
+
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Called when a key is released */
 static int codeone_led_released(
     struct zmk_behavior_binding *binding,
     struct zmk_behavior_binding_event event)
@@ -238,7 +279,6 @@ static int codeone_led_released(
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
-/* Manually toggle all four LEDs */
 void codeone_leds_toggle(void)
 {
     k_spinlock_key_t key = k_spin_lock(&led_lock);
@@ -266,7 +306,6 @@ BEHAVIOR_DT_INST_DEFINE(
     &codeone_led_api
 );
 
-/* Start blue LEDs and inactivity countdown at boot */
 static int codeone_leds_init(void)
 {
     if (!device_is_ready(led_strip)) {
