@@ -3,6 +3,7 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/pwm.h>
+#include <zephyr/sys/atomic.h>
 #include <stdint.h>
 
 #if DT_NODE_EXISTS(DT_NODELABEL(codeone_buzzer))
@@ -12,131 +13,85 @@
 static const struct pwm_dt_spec buzzer =
     PWM_DT_SPEC_GET(BUZZER_NODE);
 
+extern void codeone_leds_christmas_song_finished(void);
+
 K_SEM_DEFINE(song_request, 0, 1);
+
+static atomic_t song_busy;
+
+struct song_note {
+    uint16_t frequency;
+    uint16_t duration;
+};
+
+/* Jingle Bells:
+   Jingle bells, jingle bells, jingle all the way.
+   Oh what fun it is to ride in a one-horse open sleigh.
+*/
+static const struct song_note jingle_bells[] = {
+    {330, 250}, {330, 250}, {330, 500},
+    {330, 250}, {330, 250}, {330, 500},
+
+    {330, 250}, {392, 250}, {262, 350},
+    {294, 350}, {330, 700},
+
+    {349, 250}, {349, 250}, {349, 250},
+    {349, 250}, {349, 250},
+
+    {330, 250}, {330, 250}, {330, 250},
+    {330, 250},
+
+    {392, 250}, {392, 250}, {349, 350},
+    {294, 350}, {262, 700}
+};
 
 static void play_note(uint32_t frequency, uint32_t duration)
 {
-    if (frequency == 0) {
-        pwm_set_dt(&buzzer, PWM_HZ(1000), 0);
-        k_sleep(K_MSEC(duration));
-        return;
-    }
-
     uint32_t period = PWM_HZ(frequency);
 
     pwm_set_dt(&buzzer, period, period / 2);
     k_sleep(K_MSEC(duration));
 
     pwm_set_dt(&buzzer, period, 0);
-    k_sleep(K_MSEC(45));
+    k_sleep(K_MSEC(35));
 }
 
-static void startup_chime(void)
+static void play_jingle_bells(void)
 {
-    play_note(2600, 120);
-    play_note(3000, 120);
-    play_note(3200, 180);
+    for (size_t i = 0;
+         i < sizeof(jingle_bells) / sizeof(jingle_bells[0]);
+         i++) {
 
-    k_sleep(K_MSEC(100));
-
-    play_note(3200, 450);
-
-    pwm_set_dt(&buzzer, PWM_HZ(3200), 0);
-}
-
-/* Deck the Halls melody */
-static void play_deck_the_halls(void)
-{
-    /* Deck the halls with boughs of holly */
-    play_note(523, 300);  // C5
-    play_note(466, 300);  // Bb4
-    play_note(440, 300);  // A4
-    play_note(392, 300);  // G4
-    play_note(349, 300);  // F4
-    play_note(392, 300);  // G4
-    play_note(440, 450);  // A4
-    play_note(349, 300);  // F4
-
-    /* Fa la la la la, la la la la */
-    play_note(392, 200);  // G4
-    play_note(440, 200);  // A4
-    play_note(466, 200);  // Bb4
-    play_note(440, 200);  // A4
-    play_note(392, 200);  // G4
-    play_note(349, 200);  // F4
-    play_note(392, 200);  // G4
-    play_note(440, 400);  // A4
-
-    k_sleep(K_MSEC(120));
-
-    /* 'Tis the season to be jolly */
-    play_note(523, 300);  // C5
-    play_note(466, 300);  // Bb4
-    play_note(440, 300);  // A4
-    play_note(392, 300);  // G4
-    play_note(349, 300);  // F4
-    play_note(392, 300);  // G4
-    play_note(440, 450);  // A4
-    play_note(349, 300);  // F4
-
-    /* Fa la la la la, la la la la */
-    play_note(392, 200);
-    play_note(440, 200);
-    play_note(466, 200);
-    play_note(440, 200);
-    play_note(392, 200);
-    play_note(349, 200);
-    play_note(392, 200);
-    play_note(440, 400);
-
-    k_sleep(K_MSEC(120));
-
-    /* Don we now our gay apparel */
-    play_note(440, 300);
-    play_note(466, 300);
-    play_note(523, 300);
-    play_note(440, 300);
-    play_note(392, 300);
-    play_note(440, 300);
-    play_note(466, 450);
-    play_note(392, 300);
-
-    /* Fa la la la la, la la la la */
-    play_note(440, 200);
-    play_note(466, 200);
-    play_note(523, 200);
-    play_note(466, 200);
-    play_note(440, 200);
-    play_note(392, 200);
-    play_note(440, 200);
-    play_note(466, 400);
+        play_note(
+            jingle_bells[i].frequency,
+            jingle_bells[i].duration
+        );
+    }
 
     pwm_set_dt(&buzzer, PWM_HZ(1000), 0);
 }
 
 void codeone_buzzer_play_song(void)
 {
-    k_sem_give(&song_request);
+    /* Ignore another request while the song is playing */
+    if (atomic_cas(&song_busy, 0, 1)) {
+        k_sem_give(&song_request);
+    }
 }
 
 static void buzzer_thread(void *a, void *b, void *c)
 {
-    if (!pwm_is_ready_dt(&buzzer)) {
-        return;
-    }
-
-    k_sleep(K_MSEC(500));
-
-    /* Boot intro */
-    startup_chime();
-
-    /* Play song automatically after boot intro */
-    play_deck_the_halls();
-
-    /* Wait for Key 4 requests */
     while (1) {
         k_sem_take(&song_request, K_FOREVER);
-        play_deck_the_halls();
+
+        if (pwm_is_ready_dt(&buzzer)) {
+            play_jingle_bells();
+        }
+
+        /* Tell the LED controller the song has ended */
+        codeone_leds_christmas_song_finished();
+
+        atomic_set(&song_busy, 0);
     }
 }
 
