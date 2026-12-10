@@ -7,12 +7,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
 #include <zephyr/sys/util.h>
-
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
-
 #include "codeone_leds.h"
-
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -23,14 +20,11 @@
 #define IDLE_TIMEOUT_MS 60000
 #define CHRISTMAS_STEP_MS 180
 #define CHRISTMAS_DURATION_MS 2520
-
 #define RED_HOLD_MS 600
 #define RED_FADE_MS 1600
-
 #define POLICE_BLINK_MS 150
 #define POLICE_DURATION_MS 1800
 #define POLICE_FADE_MS 1200
-
 #define WAVE_STEP_MS 180
 #define WAVE_CYCLES 3
 #define WAVE_PERIOD_STEPS 6
@@ -40,6 +34,9 @@
 #if DT_NODE_EXISTS(DT_NODELABEL(led_strip))
 
 #define LED_STRIP_NODE DT_NODELABEL(led_strip)
+
+
+void codeone_buzzer_play_song(void);
 
 static const struct device *const led_strip =
     DEVICE_DT_GET(LED_STRIP_NODE);
@@ -606,10 +603,10 @@ static int codeone_led_pressed(
     else if (index == 2) {
         start_key_effect(EFFECT_WAVE);
     }
-    else if (index == 3) {
-        start_christmas_animation();
-    }
-
+else if (index == 3) {
+    start_christmas_animation();
+    codeone_buzzer_play_song();
+}
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
